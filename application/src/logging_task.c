@@ -6,7 +6,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "FreeRTOS.h"
 #include "app_log.h"
 #include "app_tasks.h"
 #include "bsp.h"
@@ -15,6 +14,7 @@
 #include "lwip/ip_addr.h"
 #include "message_buffer.h"
 #include "network_sync.h"
+#include "tx_api.h"
 
 /* ========================================================================== */
 /*                 Private Definitions and Macros                             */
@@ -53,8 +53,13 @@ void vLoggingTask(void *pvParameters)
 #endif
 
     /* let wait for all other task configuration to finish */
-    xEventGroupSync(xSyncEventGroup, APPTASK_LOGGING_TASK_EVENT_MASK,
-                    APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
+    ULONG actual_flags = 0UL;
+
+    (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
+                             APPTASK_LOGGING_TASK_EVENT_MASK, TX_OR);
+    (void)tx_event_flags_get(&AppTask_TaskInitDoneEvent,
+                             APPTASK_ALL_TASK_EVENT_MASK, TX_AND, &actual_flags,
+                             TX_WAIT_FOREVER);
 
 #if CMAKE_ENABLE_SYSLOG
     BaseType_t isTcpReady;

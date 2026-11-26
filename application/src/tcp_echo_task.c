@@ -137,8 +137,13 @@ void vTcpEchoTask(void *pvParameters)
 
     HAL_IWDG_Refresh(&hiwdg);
 
-    xEventGroupSync(xSyncEventGroup, APPTASK_TCPECHO_TASK_EVENT_MASK,
-                    APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
+    ULONG actual_flags = 0UL;
+
+    (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
+                             APPTASK_TCPECHO_TASK_EVENT_MASK, TX_OR);
+    (void)tx_event_flags_get(&AppTask_TaskInitDoneEvent,
+                             APPTASK_ALL_TASK_EVENT_MASK, TX_AND, &actual_flags,
+                             TX_WAIT_FOREVER);
 
 #if CMAKE_ENABLE_DHCP
     /* Start DHCP to obtain IP address automatically */

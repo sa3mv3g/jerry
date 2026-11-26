@@ -8,9 +8,9 @@
 #ifndef BSP_I2C_H
 #define BSP_I2C_H
 
-#include "FreeRTOS.h"
 #include "bsp.h"
 #include "semphr.h"
+#include "tx_api.h"
 
 /* ========================================================================== */
 /*                 Public Definitions and Macros                              */

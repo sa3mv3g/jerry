@@ -13,10 +13,10 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "FreeRTOS.h"
 #include "bsp.h"
 #include "ip_specs.h"
 #include "lan8742.h"
+#include "tx_api.h"
 #if CMAKE_ENABLE_MDNS
 #include "lwip/apps/mdns.h"
 #endif

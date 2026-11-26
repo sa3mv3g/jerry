@@ -6,7 +6,7 @@
 #ifndef REGISTER_LOCK_H
 #define REGISTER_LOCK_H
 
-#include "FreeRTOS.h"
+#include "tx_api.h"
 
 /**
  * @file register_lock.h

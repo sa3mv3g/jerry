@@ -15,7 +15,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "FreeRTOS.h"
 #include "app_version.h"
 #include "bsp.h"
 #include "digital_output.h"
@@ -23,6 +22,7 @@
 #include "modbus_callbacks.h"
 #include "rtc_manager.h"
 #include "task.h"
+#include "tx_api.h"
 
 /* ==========================================================================
  * Helper Macros

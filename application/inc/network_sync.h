@@ -1,8 +1,8 @@
 #ifndef APP_NETWORK_SYNC_H
 #define APP_NETWORK_SYNC_H
 
-#include "FreeRTOS.h"
 #include "event_groups.h"
+#include "tx_api.h"
 
 void NetworkSync_Init(void);
 

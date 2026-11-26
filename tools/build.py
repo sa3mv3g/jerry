@@ -291,12 +291,11 @@ def cmd_flash(args: argparse.Namespace) -> int:
         str(flash_script),
         "--build-dir",
         str(bdir),
-        "-f"
+        "-f",
     ]
     if args.serial_number:
         cmd.extend(["--sn", args.serial_number])
     return run(cmd)
-
 
 
 def cmd_lint(args: argparse.Namespace) -> int:

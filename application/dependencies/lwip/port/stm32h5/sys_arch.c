@@ -7,13 +7,13 @@
 
 #include <string.h>
 
-#include "FreeRTOS.h"
 #include "lwip/opt.h"
 #include "lwip/stats.h"
 #include "lwip/sys.h"
 #include "queue.h"
 #include "semphr.h"
 #include "task.h"
+#include "tx_api.h"
 
 #if !NO_SYS
 

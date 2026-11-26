@@ -1,12 +1,12 @@
 #include <stdarg.h>
 #include <stdio.h>
 
-#include "FreeRTOS.h"
 #include "SEGGER_RTT.h"
 #include "app_log.h"
 #include "app_main.h"
 #include "rtc_manager.h"
 #include "task.h"
+#include "tx_api.h"
 
 #define SYSLOG_STATE_UNCONFIG          (0U)
 #define SYSLOG_STATE_INIT              (1U)

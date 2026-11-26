@@ -6,7 +6,6 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-#include "FreeRTOS.h"
 #include "app_log.h"
 #include "app_tasks.h"
 #include "bsp.h"
@@ -14,6 +13,7 @@
 #include "register_lock.h"
 #include "rtc_manager.h"
 #include "task.h"
+#include "tx_api.h"
 
 /* LwIP includes for memory stats */
 #include "lwip/stats.h"
@@ -222,8 +222,13 @@ void vMonitorTask(void* pvParameters)
 
     HAL_IWDG_Refresh(&hiwdg);
 
-    xEventGroupSync(xSyncEventGroup, APPTASK_MONITOR_TASK_EVENT_MASK,
-                    APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
+    ULONG actual_flags = 0UL;
+
+    (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
+                             APPTASK_MONITOR_TASK_EVENT_MASK, TX_OR);
+    (void)tx_event_flags_get(&AppTask_TaskInitDoneEvent,
+                             APPTASK_ALL_TASK_EVENT_MASK, TX_AND, &actual_flags,
+                             TX_WAIT_FOREVER);
 
     LOG_INF("[Monitor] Task started - monitoring stack and LwIP memory");
 

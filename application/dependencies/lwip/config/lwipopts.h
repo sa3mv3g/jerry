@@ -4,7 +4,7 @@
 /* ------------------------------------------------
    Fix for sys_arch.c missing FreeRTOS headers
    ------------------------------------------------ */
-#include "FreeRTOS.h"
+#include "tx_api.h"
 #include "task.h"
 #include "queue.h"
 #include "semphr.h"

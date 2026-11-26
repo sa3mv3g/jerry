@@ -12,7 +12,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "FreeRTOS.h"
 #include "app_log.h"
 #include "app_main.h"
 #include "app_tasks.h"
@@ -32,6 +31,7 @@
 #include "stm32h5xx_hal.h"
 #include "stm32h5xx_ll_cortex.h"
 #include "task.h"
+#include "tx_api.h"
 
 /* ==========================================================================
  * Configuration
@@ -266,8 +266,13 @@ void vModbusTask(void *pvParameters)
 
     HAL_IWDG_Refresh(&hiwdg);
 
-    xEventGroupSync(xSyncEventGroup, APPTASK_MODBUS_TASK_EVENT_MASK,
-                    APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
+    ULONG actual_flags = 0UL;
+
+    (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
+                             APPTASK_MODBUS_TASK_EVENT_MASK, TX_OR);
+    (void)tx_event_flags_get(&AppTask_TaskInitDoneEvent,
+                             APPTASK_ALL_TASK_EVENT_MASK, TX_AND, &actual_flags,
+                             TX_WAIT_FOREVER);
 
     LcdManager_UpdateModbusDeviceAddress(s_modbus_unit_id);
 
