@@ -6,8 +6,8 @@
 #ifndef APP_TASKS_H
 #define APP_TASKS_H
 
-#include "FreeRTOS.h"
 #include "event_groups.h"
+#include "tx_api.h"
 
 #define STR(x)  #x
 #define XSTR(x) STR(x)
@@ -35,7 +35,7 @@
      APPTASK_TCPECHO_TASK_EVENT_MASK | APPTASK_LCDMANAGE_TASK_EVENT_MASK | \
      APPTASK_MAIN_TASK_EVENT_MASK)
 
-extern EventGroupHandle_t xSyncEventGroup;
+extern TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
 
 /* Task Function Prototypes */
 void vLoggingTask(void* pvParameters);

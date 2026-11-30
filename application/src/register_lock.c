@@ -5,8 +5,8 @@
 
 #include "register_lock.h"
 
-#include "FreeRTOS.h"
 #include "semphr.h"
+#include "tx_api.h"
 
 /** Mutex guarding all access to the shared Modbus register data. */
 static SemaphoreHandle_t s_register_mutex = NULL;

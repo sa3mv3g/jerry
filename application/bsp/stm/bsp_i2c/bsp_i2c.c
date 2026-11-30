@@ -3,11 +3,11 @@
 #include <stddef.h>
 #include <string.h>
 
-#include "FreeRTOS.h"
 #include "bsp.h"
 #include "main.h"
 #include "portmacrocommon.h"
 #include "semphr.h"
+#include "tx_api.h"
 
 /* ========================================================================== */
 /*                 Private Definitions and Macros                             */

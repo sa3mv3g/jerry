@@ -141,6 +141,7 @@ message("fetching lwip")
 FetchContent_MakeAvailable(FCD_stm32_mw_lwip)
 message("fetching threadx")
 FetchContent_MakeAvailable(FCD_threadx_kernel)
+FetchContent_GetProperties(FCD_threadx_kernel SOURCE_DIR THREADX_SRC_DIR)
 message("fetching cmsis")
 FetchContent_MakeAvailable(FCD_cmsis_6)
 FetchContent_GetProperties(FCD_cmsis_6 SOURCE_DIR CMSIS_CORE_PATH)
@@ -234,6 +235,7 @@ target_link_libraries(jerry_app
         lwip_stack
         stm32h563_bsp
         modbus_stack
+        azrtos::threadx
         "-Wl,--no-whole-archive"
         adc_filter
         lcd_i2c

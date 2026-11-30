@@ -3,9 +3,9 @@
  * All rights reserved.
  */
 
-#include "FreeRTOS.h"
 #include "app_tasks.h"
 #include "task.h"
+#include "tx_api.h"
 
 /* FOTA Task */
 void vFotaTask(void* pvParameters)
@@ -14,7 +14,7 @@ void vFotaTask(void* pvParameters)
 
     /* Initialize FOTA (Flash, Security, etc.) */
 
-    xEventGroupSync(xSyncEventGroup, APPTASK_FOTA_TASK_EVENT_MASK,
+    xEventGroupSync(AppTask_TaskInitDoneEvent, APPTASK_FOTA_TASK_EVENT_MASK,
                     APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
 
     for (;;)

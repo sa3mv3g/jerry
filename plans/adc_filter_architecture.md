@@ -509,7 +509,7 @@ bsp_error_t BSP_ADC1_Start(void)
 Create a new file `application/src/adc_task.c`:
 
 ```c
-#include "FreeRTOS.h"
+#include "tx_api.h"
 #include "task.h"
 #include "bsp.h"
 #include "adc_filter.h"

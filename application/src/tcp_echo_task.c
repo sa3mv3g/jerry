@@ -137,7 +137,7 @@ void vTcpEchoTask(void *pvParameters)
 
     HAL_IWDG_Refresh(&hiwdg);
 
-    xEventGroupSync(xSyncEventGroup, APPTASK_TCPECHO_TASK_EVENT_MASK,
+    xEventGroupSync(AppTask_TaskInitDoneEvent, APPTASK_TCPECHO_TASK_EVENT_MASK,
                     APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
 
 #if CMAKE_ENABLE_DHCP

@@ -6,7 +6,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "FreeRTOS.h"
 #include "app_tasks.h"
 #include "app_version.h"
 #include "bsp.h"
@@ -14,6 +13,7 @@
 #include "lcd_i2c.h"
 #include "semphr.h"
 #include "task.h"
+#include "tx_api.h"
 
 #define LCD_AI_FIELD_WIDTH 9
 #define LCD_AI_BUFFER_SIZE (LCD_AI_FIELD_WIDTH + 1)
@@ -227,7 +227,8 @@ void vLcdManageTask(void* pvParameters)
 
     HAL_IWDG_Refresh(&hiwdg);
 
-    xEventGroupSync(xSyncEventGroup, APPTASK_LCDMANAGE_TASK_EVENT_MASK,
+    xEventGroupSync(AppTask_TaskInitDoneEvent,
+                    APPTASK_LCDMANAGE_TASK_EVENT_MASK,
                     APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
 
     /* Main task loop */

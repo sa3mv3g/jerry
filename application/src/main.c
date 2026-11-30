@@ -7,7 +7,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "FreeRTOS.h"
 #include "SEGGER_RTT.h"
 #include "app_log.h"
 #include "app_tasks.h"
@@ -18,6 +17,7 @@
 #include "register_lock.h"
 #include "rtc_manager.h"
 #include "task.h"
+#include "tx_api.h"
 #ifdef CMAKE_ENABLE_I2C_DEVICE_SCAN
 #include "i2c_scanner.h"
 #endif
@@ -27,18 +27,30 @@
 #include "lwip/stats.h"
 #include "network_sync.h"
 
-/* Stack size for the tasks */
-#define MAIN_TASK_STACK_SIZE       512U
-#define LOG_TASK_STACK_SIZE        1024U
-#define MODBUS_TASK_STACK_SIZE     1024U
-#define FOTA_TASK_STACK_SIZE       configMINIMAL_STACK_SIZE
-#define MONITOR_TASK_STACK_SIZE    512U
-#define TCP_ECHO_TASK_STACK_SIZE   1024U
-#define LCD_MANAGE_TASK_STACK_SIZE 1024U
+/* ========================================================================== */
+/*                 Private Definitions and Macros                             */
+/* ========================================================================== */
 
-/* ==========================================================================
- * Forward Declarations (MISRA 8.4)
- * ========================================================================== */
+/* Stack size for the tasks */
+#define MAIN_TASK_STACK_SIZE        (512U)
+#define LOG_TASK_STACK_SIZE         (1024U)
+#define MODBUS_TASK_STACK_SIZE      (1024U)
+#define FOTA_TASK_STACK_SIZE        (configMINIMAL_STACK_SIZE)
+#define MONITOR_TASK_STACK_SIZE     (512U)
+#define TCP_ECHO_TASK_STACK_SIZE    (1024U)
+#define LCD_MANAGE_TASK_STACK_SIZE  (1024U)
+#define FATAL_FAULT_BLINK_ON_LOOPS  (600000U)  /* ~150 ms on  */
+#define FATAL_FAULT_BLINK_OFF_LOOPS (600000U)  /* ~150 ms off */
+#define FATAL_FAULT_BLINK_GAP_LOOPS (4000000U) /* ~1 s pause  */
+
+/* ========================================================================== */
+/*                 Private Typedefs                                           */
+/* ========================================================================== */
+
+/* ========================================================================== */
+/*                 Private Function Prototype                                 */
+/* ========================================================================== */
+
 void vApplicationGetIdleTaskMemory(StaticTask_t** ppxIdleTaskTCBBuffer,
                                    StackType_t**  ppxIdleTaskStackBuffer,
                                    uint32_t*      pulIdleTaskStackSize);
@@ -57,33 +69,39 @@ bool check_lwip_memory_critical(void);
 #endif
 void print_task_stack_usage(void);
 
-EventGroupHandle_t        xSyncEventGroup;
-static StaticEventGroup_t xSyncEventGroupBuff;
+/* ========================================================================== */
+/*                 Private Variable Declaration                               */
+/* ========================================================================== */
 
-/* Static Task Structures */
-static StaticTask_t xMainTaskTCB;
-static StackType_t  xMainTaskStack[MAIN_TASK_STACK_SIZE];
+TX_EVENT_FLAGS_GROUP      AppTask_TaskInitDoneEvent;
+// static StaticEventGroup_t xSyncEventGroupBuff;
 
-static StaticTask_t xLogTaskTCB;
-static StackType_t  xLogTaskStack[LOG_TASK_STACK_SIZE];
+// /* Static Task Structures */
+// static StaticTask_t xMainTaskTCB;
+// static StackType_t  xMainTaskStack[MAIN_TASK_STACK_SIZE];
 
-static StaticTask_t xModbusTaskTCB;
-static StackType_t  xModbusTaskStack[MODBUS_TASK_STACK_SIZE];
+// static StaticTask_t xLogTaskTCB;
+// static StackType_t  xLogTaskStack[LOG_TASK_STACK_SIZE];
 
-static StaticTask_t xFotaTaskTCB;
-static StackType_t  xFotaTaskStack[FOTA_TASK_STACK_SIZE];
+// static StaticTask_t xModbusTaskTCB;
+// static StackType_t  xModbusTaskStack[MODBUS_TASK_STACK_SIZE];
 
-static StaticTask_t xMonitorTaskTCB;
-static StackType_t  xMonitorTaskStack[MONITOR_TASK_STACK_SIZE];
+// static StaticTask_t xFotaTaskTCB;
+// static StackType_t  xFotaTaskStack[FOTA_TASK_STACK_SIZE];
 
-static StaticTask_t xTcpEchoTaskTCB;
-static StackType_t  xTcpEchoTaskStack[TCP_ECHO_TASK_STACK_SIZE];
+// static StaticTask_t xMonitorTaskTCB;
+// static StackType_t  xMonitorTaskStack[MONITOR_TASK_STACK_SIZE];
 
-static StaticTask_t xLcdManageTaskTCB;
-static StackType_t  xLcdManageTaskStack[LCD_MANAGE_TASK_STACK_SIZE];
+// static StaticTask_t xTcpEchoTaskTCB;
+// static StackType_t  xTcpEchoTaskStack[TCP_ECHO_TASK_STACK_SIZE];
 
-/* Task Handles */
-static TaskHandle_t xMainTaskHandle = NULL;
+// static StaticTask_t xLcdManageTaskTCB;
+// static StackType_t  xLcdManageTaskStack[LCD_MANAGE_TASK_STACK_SIZE];
+
+
+/* ========================================================================== */
+/*                 Public Functions                                           */
+/* ========================================================================== */
 
 /* FreeRTOS Static Allocation Hooks */
 void vApplicationGetIdleTaskMemory(StaticTask_t** ppxIdleTaskTCBBuffer,
@@ -131,23 +149,6 @@ static void fatal_fault_busy_wait(volatile uint32_t loops)
     }
 }
 
-/* Approximate busy-wait counts (tuned to the core clock; timing is not
- * critical, the pattern is what identifies the fault). */
-#define FATAL_FAULT_BLINK_ON_LOOPS  (600000U)  /* ~150 ms on  */
-#define FATAL_FAULT_BLINK_OFF_LOOPS (600000U)  /* ~150 ms off */
-#define FATAL_FAULT_BLINK_GAP_LOOPS (4000000U) /* ~1 s pause  */
-
-/**
- * @brief Stack Overflow Hook - Called when FreeRTOS detects stack overflow
- *
- * This hook is called when configCHECK_FOR_STACK_OVERFLOW is enabled and a
- * stack overflow is detected. At this point the task stack is already
- * corrupted, so we must NOT use the logging subsystem (snprintf and friends
- * are stack-heavy and could fault or corrupt memory). Instead we disable
- * interrupts and drive the on-board RED LED in a characteristic pattern —
- * 3 fast blinks then a ~1 s pause, repeating forever — which is documented in
- * the README ("Diagnostic LED Patterns"). See BUG-08 / issue #28.
- */
 void vApplicationStackOverflowHook(TaskHandle_t xTask, char* pcTaskName)
 {
     (void)xTask;
@@ -460,22 +461,7 @@ int main(void)
     I2C_ScanBus();
 #endif
 
-    xSyncEventGroup = xEventGroupCreateStatic(&xSyncEventGroupBuff);
-
-    if (NULL != xSyncEventGroup)
-    {
-        /* Create Main Task */
-        xMainTaskHandle =
-            xTaskCreateStatic(vMainTask, "Main", MAIN_TASK_STACK_SIZE, NULL,
-                              (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                              xMainTaskStack, &xMainTaskTCB);
-
-        if (NULL != xMainTaskHandle)
-        {
-            /* Start Scheduler */
-            vTaskStartScheduler();
-        }
-    }
+    tx_kernel_enter();
 
     /* Should never reach here - MISRA 15.6 compliant compound statement */
     while (1)
@@ -485,136 +471,148 @@ int main(void)
     return 0;
 }
 
-/* Main Task */
-void vMainTask(void* pvParameters)
+void tx_application_define(void* first_unused_memory)
 {
-    (void)pvParameters;
+    UINT eventGroupCreateStatus = TX_CALLER_ERROR;
 
-    /* Initialize sub-systems */
-    (void)xTaskCreateStatic(vLoggingTask, "Log", LOG_TASK_STACK_SIZE, NULL,
-                            (UBaseType_t)(tskIDLE_PRIORITY + 1U), xLogTaskStack,
-                            &xLogTaskTCB);
+    eventGroupCreateStatus = tx_event_flags_create(
+        AppTask_TaskInitDoneEvent, "Task Init Done Event Group.");
 
-    (void)xTaskCreateStatic(vModbusTask, "Modbus", MODBUS_TASK_STACK_SIZE, NULL,
-                            (UBaseType_t)(tskIDLE_PRIORITY + 2U),
-                            xModbusTaskStack, &xModbusTaskTCB);
-
-    (void)xTaskCreateStatic(vFotaTask, "Fota", FOTA_TASK_STACK_SIZE, NULL,
-                            (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                            xFotaTaskStack, &xFotaTaskTCB);
-
-    (void)xTaskCreateStatic(vMonitorTask, "Monitor", MONITOR_TASK_STACK_SIZE,
-                            NULL, (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                            xMonitorTaskStack, &xMonitorTaskTCB);
-
-    (void)xTaskCreateStatic(vTcpEchoTask, "TcpEcho", TCP_ECHO_TASK_STACK_SIZE,
-                            NULL, (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                            xTcpEchoTaskStack, &xTcpEchoTaskTCB);
-
-    (void)xTaskCreateStatic(vLcdManageTask, "LCDMan",
-                            LCD_MANAGE_TASK_STACK_SIZE, NULL,
-                            (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                            xLcdManageTaskStack, &xLcdManageTaskTCB);
-
-    xEventGroupSync(xSyncEventGroup, APPTASK_MAIN_TASK_EVENT_MASK,
-                    APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
-
-    DigitalOutput_Init();
-    DigitalOutput_SyncLcd();
-
-    /* Counter for sub-interval updates (ADC/AO every 3 s = 6 × 500 ms) */
-    uint32_t update_counter = 0U;
-
-    for (;;)
+    if (TX_SUCCESS == eventGroupCreateStatus)
     {
-        /* Main loop: 500 ms interval */
-        vTaskDelay(pdMS_TO_TICKS(500));
+        /* Initialize sub-systems */
+        tx_byte_pool_create(&byte_pool_0, "byte pool 0", memory_area, DEMO_BYTE_POOL_SIZE);
 
-        /* Digital inputs: every loop (500 ms) */
-        for (uint8_t digitalInputChannelIndex = BSP_GPIODI_INDEX_0;
-             digitalInputChannelIndex <= BSP_GPIODI_INDEX_7;
-             digitalInputChannelIndex++)
+        (void)xTaskCreateStatic(vLoggingTask, "Log", LOG_TASK_STACK_SIZE, NULL,
+                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
+                                xLogTaskStack, &xLogTaskTCB);
+
+        (void)xTaskCreateStatic(vModbusTask, "Modbus", MODBUS_TASK_STACK_SIZE,
+                                NULL, (UBaseType_t)(tskIDLE_PRIORITY + 2U),
+                                xModbusTaskStack, &xModbusTaskTCB);
+
+        (void)xTaskCreateStatic(vFotaTask, "Fota", FOTA_TASK_STACK_SIZE, NULL,
+                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
+                                xFotaTaskStack, &xFotaTaskTCB);
+
+        (void)xTaskCreateStatic(vMonitorTask, "Monitor",
+                                MONITOR_TASK_STACK_SIZE, NULL,
+                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
+                                xMonitorTaskStack, &xMonitorTaskTCB);
+
+        (void)xTaskCreateStatic(vTcpEchoTask, "TcpEcho",
+                                TCP_ECHO_TASK_STACK_SIZE, NULL,
+                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
+                                xTcpEchoTaskStack, &xTcpEchoTaskTCB);
+
+        (void)xTaskCreateStatic(vLcdManageTask, "LCDMan",
+                                LCD_MANAGE_TASK_STACK_SIZE, NULL,
+                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
+                                xLcdManageTaskStack, &xLcdManageTaskTCB);
+
+        xEventGroupSync(AppTask_TaskInitDoneEvent, APPTASK_MAIN_TASK_EVENT_MASK,
+                        APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
+
+        DigitalOutput_Init();
+        DigitalOutput_SyncLcd();
+
+        /* Counter for sub-interval updates (ADC/AO every 3 s = 6 × 500 ms) */
+        uint32_t update_counter = 0U;
+
+        for (;;)
         {
-            uint32_t digitalInputValue;
-            bool     digitalInputStatus;
+            /* Main loop: 500 ms interval */
+            vTaskDelay(pdMS_TO_TICKS(500));
 
-            if (BSP_GPIODI_Read(digitalInputChannelIndex, &digitalInputValue) ==
-                BSP_OK)
+            /* Digital inputs: every loop (500 ms) */
+            for (uint8_t digitalInputChannelIndex = BSP_GPIODI_INDEX_0;
+                 digitalInputChannelIndex <= BSP_GPIODI_INDEX_7;
+                 digitalInputChannelIndex++)
             {
-                if (digitalInputValue == GPIO_PIN_SET)
-                {
-                    digitalInputStatus = true;
-                }
-                else
-                {
-                    digitalInputStatus = false;
-                }
-                LcdManager_UpdateDigitalInputStatus(digitalInputChannelIndex,
-                                                    digitalInputStatus);
-            }
-        }
+                uint32_t digitalInputValue;
+                bool     digitalInputStatus;
 
-        /* RTC time: every loop (500 ms) */
-        App_RTC_TimeTypeDef timeDate;
-        if (RTC_Manager_GetTimeAndDate(&timeDate))
-        {
-            LcdManager_UpdateTime(timeDate.hours, timeDate.minutes,
-                                  timeDate.seconds);
-        }
-
-        /* Analog inputs (ADC) and outputs (AO): every 3 s (6 × 500 ms) */
-        update_counter++;
-        if (update_counter >= 6U)
-        {
-            uint16_t pwm_0_amplitude;
-            uint16_t pwm_1_amplitude;
-
-            update_counter = 0U;
-
-            /* Update analog inputs (ADC) on LCD */
-            if (BSP_ADC1_IsFilterSettled() != 0)
-            {
-                float32_t raw_volts;
-                if (BSP_OK ==
-                    BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A0, &raw_volts))
+                if (BSP_GPIODI_Read(digitalInputChannelIndex,
+                                    &digitalInputValue) == BSP_OK)
                 {
-                    LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A0,
-                                                 raw_volts);
-                }
-
-                if (BSP_OK ==
-                    BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A1, &raw_volts))
-                {
-                    LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A1,
-                                                 raw_volts);
-                }
-                if (BSP_OK ==
-                    BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A2, &raw_volts))
-                {
-                    LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A2,
-                                                 raw_volts);
-                }
-                if (BSP_OK ==
-                    BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A3, &raw_volts))
-                {
-                    LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A3,
-                                                 raw_volts);
+                    if (digitalInputValue == GPIO_PIN_SET)
+                    {
+                        digitalInputStatus = true;
+                    }
+                    else
+                    {
+                        digitalInputStatus = false;
+                    }
+                    LcdManager_UpdateDigitalInputStatus(
+                        digitalInputChannelIndex, digitalInputStatus);
                 }
             }
 
-            /* Update analog outputs (PWM duty cycles) on LCD */
-            jerry_device_holding_registers_t* regs =
-                jerry_device_get_holding_registers();
-            RegisterLock_Acquire();
-            pwm_0_amplitude = (uint16_t)regs->pwm_0_amplitude;
-            pwm_1_amplitude = (uint16_t)regs->pwm_1_amplitude;
-            RegisterLock_Release();
+            /* RTC time: every loop (500 ms) */
+            App_RTC_TimeTypeDef timeDate;
+            if (RTC_Manager_GetTimeAndDate(&timeDate))
+            {
+                LcdManager_UpdateTime(timeDate.hours, timeDate.minutes,
+                                      timeDate.seconds);
+            }
 
-            LcdManager_UpdateAnalogOutput(0, pwm_0_amplitude);
-            LcdManager_UpdateAnalogOutput(1, pwm_1_amplitude);
+            /* Analog inputs (ADC) and outputs (AO): every 3 s (6 × 500 ms) */
+            update_counter++;
+            if (update_counter >= 6U)
+            {
+                uint16_t pwm_0_amplitude;
+                uint16_t pwm_1_amplitude;
+
+                update_counter = 0U;
+
+                /* Update analog inputs (ADC) on LCD */
+                if (BSP_ADC1_IsFilterSettled() != 0)
+                {
+                    float32_t raw_volts;
+                    if (BSP_OK == BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A0,
+                                                            &raw_volts))
+                    {
+                        LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A0,
+                                                     raw_volts);
+                    }
+
+                    if (BSP_OK == BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A1,
+                                                            &raw_volts))
+                    {
+                        LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A1,
+                                                     raw_volts);
+                    }
+                    if (BSP_OK == BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A2,
+                                                            &raw_volts))
+                    {
+                        LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A2,
+                                                     raw_volts);
+                    }
+                    if (BSP_OK == BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A3,
+                                                            &raw_volts))
+                    {
+                        LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A3,
+                                                     raw_volts);
+                    }
+                }
+
+                /* Update analog outputs (PWM duty cycles) on LCD */
+                jerry_device_holding_registers_t* regs =
+                    jerry_device_get_holding_registers();
+                RegisterLock_Acquire();
+                pwm_0_amplitude = (uint16_t)regs->pwm_0_amplitude;
+                pwm_1_amplitude = (uint16_t)regs->pwm_1_amplitude;
+                RegisterLock_Release();
+
+                LcdManager_UpdateAnalogOutput(0, pwm_0_amplitude);
+                LcdManager_UpdateAnalogOutput(1, pwm_1_amplitude);
+            }
         }
     }
 }
+
+/* Main Task */
+void vMainTask(void* pvParameters) { (void)pvParameters; }
 
 void          configureTimerForRunTimeStats(void) { /* no config need */ }
 unsigned long getRunTimeCounterValue(void) { return HAL_GetTick(); }
