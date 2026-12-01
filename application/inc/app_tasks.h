@@ -6,7 +6,6 @@
 #ifndef APP_TASKS_H
 #define APP_TASKS_H
 
-#include "event_groups.h"
 #include "tx_api.h"
 
 #define STR(x)  #x
@@ -35,7 +34,13 @@
      APPTASK_TCPECHO_TASK_EVENT_MASK | APPTASK_LCDMANAGE_TASK_EVENT_MASK | \
      APPTASK_MAIN_TASK_EVENT_MASK)
 
+#define APPTASK_BYTE_POOL_SIZE                (10U * 1024U)
+#define APPTASK_DEFAULT_THREAD_STACK_SIZE     (1U * 1024U)
+#define APPTASK_DEFAULT_THREAD_PRIORITY       (1U)
+#define APPTASK_DEFAULT_THREAD_PREEMPT_THRESH (1U)
+
 extern TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
+extern UCHAR                AppTask_MemoryPool[APPTASK_BYTE_POOL_SIZE];
 
 /* Task Function Prototypes */
 void vLoggingTask(void* pvParameters);

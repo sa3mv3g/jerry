@@ -16,7 +16,6 @@
 #include "lcd_manager.h"
 #include "register_lock.h"
 #include "rtc_manager.h"
-#include "task.h"
 #include "tx_api.h"
 #ifdef CMAKE_ENABLE_I2C_DEVICE_SCAN
 #include "i2c_scanner.h"
@@ -31,14 +30,6 @@
 /*                 Private Definitions and Macros                             */
 /* ========================================================================== */
 
-/* Stack size for the tasks */
-#define MAIN_TASK_STACK_SIZE        (512U)
-#define LOG_TASK_STACK_SIZE         (1024U)
-#define MODBUS_TASK_STACK_SIZE      (1024U)
-#define FOTA_TASK_STACK_SIZE        (configMINIMAL_STACK_SIZE)
-#define MONITOR_TASK_STACK_SIZE     (512U)
-#define TCP_ECHO_TASK_STACK_SIZE    (1024U)
-#define LCD_MANAGE_TASK_STACK_SIZE  (1024U)
 #define FATAL_FAULT_BLINK_ON_LOOPS  (600000U)  /* ~150 ms on  */
 #define FATAL_FAULT_BLINK_OFF_LOOPS (600000U)  /* ~150 ms off */
 #define FATAL_FAULT_BLINK_GAP_LOOPS (4000000U) /* ~1 s pause  */
@@ -47,21 +38,44 @@
 /*                 Private Typedefs                                           */
 /* ========================================================================== */
 
+/**
+ * @brief Describes one application thread to be created at startup.
+ */
+typedef struct
+{
+    TX_THREAD*  tcb;  /**< ThreadX thread control block. */
+    const CHAR* name; /**< Thread name (used for both tx_thread_create and the
+                         failure message). */
+    VOID (*entry_function)(ULONG)
+} AppTask_ThreadDef_t;
+
 /* ========================================================================== */
 /*                 Private Function Prototype                                 */
 /* ========================================================================== */
 
-void vApplicationGetIdleTaskMemory(StaticTask_t** ppxIdleTaskTCBBuffer,
-                                   StackType_t**  ppxIdleTaskStackBuffer,
-                                   uint32_t*      pulIdleTaskStackSize);
-void vApplicationGetTimerTaskMemory(StaticTask_t** ppxTimerTaskTCBBuffer,
-                                    StackType_t**  ppxTimerTaskStackBuffer,
-                                    uint32_t*      pulTimerTaskStackSize);
-void vApplicationStackOverflowHook(TaskHandle_t xTask, char* pcTaskName);
-void vApplicationMallocFailedHook(void);
-void vApplicationIdleHook(void);
-void vApplicationTickHook(void);
-void vMainTask(void* pvParameters);
+static void AppTask_StackErrorHook(TX_THREAD* threadPtr);
+
+/**
+ * @brief Crude blocking busy-wait used by the fatal-fault LED indicator.
+ *
+ * Must not depend on the scheduler or SysTick (it runs with interrupts
+ * disabled from a fault hook). The iteration count is approximate; the LED
+ * *cadence*, not exact timing, identifies the fault.
+ *
+ * @param loops Number of empty loop iterations to spin.
+ */
+static void AppTask_FatalFaultBusyWait(volatile uint32_t loops);
+
+/**
+ * @brief Allocate a stack from the shared byte pool and create one
+ *        application thread, printing a diagnostic on failure.
+ *
+ * @param pool Byte pool to allocate the ThreadX-managed stack from.
+ * @param def  Thread definition (TCB, name, entry_function argument).
+ * @return ThreadX status code (TX_SUCCESS on success).
+ */
+static UINT AppTask_CreateThread(TX_BYTE_POOL*              pool,
+                                 const AppTask_ThreadDef_t* def)
 
 #if LWIP_STATS
 void print_lwip_memory_stats(void);
@@ -73,141 +87,33 @@ void print_task_stack_usage(void);
 /*                 Private Variable Declaration                               */
 /* ========================================================================== */
 
-TX_EVENT_FLAGS_GROUP      AppTask_TaskInitDoneEvent;
-// static StaticEventGroup_t xSyncEventGroupBuff;
+TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
+UCHAR                AppTask_MemoryPool[APPTASK_BYTE_POOL_SIZE];
+TX_BYTE_POOL         AppTask_ThreadBytePool0;
+TX_THREAD            AppTask_MainThreadTCB;
+TX_THREAD            AppTask_LogThreadTCB;
+TX_THREAD            AppTask_ModbusThreadTCB;
+TX_THREAD            AppTask_FotaThreadTCB;
+TX_THREAD            AppTask_MonitorThreadTCB;
+TX_THREAD            AppTask_TcpEchoThreadTCB;
+TX_THREAD            AppTask_LcdManThreadTCB;
 
-// /* Static Task Structures */
-// static StaticTask_t xMainTaskTCB;
-// static StackType_t  xMainTaskStack[MAIN_TASK_STACK_SIZE];
-
-// static StaticTask_t xLogTaskTCB;
-// static StackType_t  xLogTaskStack[LOG_TASK_STACK_SIZE];
-
-// static StaticTask_t xModbusTaskTCB;
-// static StackType_t  xModbusTaskStack[MODBUS_TASK_STACK_SIZE];
-
-// static StaticTask_t xFotaTaskTCB;
-// static StackType_t  xFotaTaskStack[FOTA_TASK_STACK_SIZE];
-
-// static StaticTask_t xMonitorTaskTCB;
-// static StackType_t  xMonitorTaskStack[MONITOR_TASK_STACK_SIZE];
-
-// static StaticTask_t xTcpEchoTaskTCB;
-// static StackType_t  xTcpEchoTaskStack[TCP_ECHO_TASK_STACK_SIZE];
-
-// static StaticTask_t xLcdManageTaskTCB;
-// static StackType_t  xLcdManageTaskStack[LCD_MANAGE_TASK_STACK_SIZE];
-
+static const AppTask_ThreadDef_t kAppThreadDefs[] = {
+    {&AppTask_LogThreadTCB, "Log", vLoggingTask},
+    {&AppTask_ModbusThreadTCB, "Modbus", vModbusTask},
+    {&AppTask_FotaThreadTCB, "Fota", vFotaTask},
+    {&AppTask_MonitorThreadTCB, "Monitor", vMonitorTask},
+    {&AppTask_TcpEchoThreadTCB, "TcpEcho", vTcpEchoTask},
+    {&AppTask_LcdManThreadTCB, "LCDMan", vLcdManageTask},
+};
 
 /* ========================================================================== */
 /*                 Public Functions                                           */
 /* ========================================================================== */
 
-/* FreeRTOS Static Allocation Hooks */
-void vApplicationGetIdleTaskMemory(StaticTask_t** ppxIdleTaskTCBBuffer,
-                                   StackType_t**  ppxIdleTaskStackBuffer,
-                                   uint32_t*      pulIdleTaskStackSize)
-{
-    static StaticTask_t xIdleTaskTCB;
-    static StackType_t  xIdleTaskStack[configMINIMAL_STACK_SIZE];
+void          configureTimerForRunTimeStats(void) { /* no config need */ }
 
-    *ppxIdleTaskTCBBuffer   = &xIdleTaskTCB;
-    *ppxIdleTaskStackBuffer = xIdleTaskStack;
-    *pulIdleTaskStackSize   = configMINIMAL_STACK_SIZE;
-}
-
-void vApplicationGetTimerTaskMemory(StaticTask_t** ppxTimerTaskTCBBuffer,
-                                    StackType_t**  ppxTimerTaskStackBuffer,
-                                    uint32_t*      pulTimerTaskStackSize)
-{
-    static StaticTask_t xTimerTaskTCB;
-    static StackType_t  xTimerTaskStack[configTIMER_TASK_STACK_DEPTH];
-
-    *ppxTimerTaskTCBBuffer   = &xTimerTaskTCB;
-    *ppxTimerTaskStackBuffer = xTimerTaskStack;
-    *pulTimerTaskStackSize   = configTIMER_TASK_STACK_DEPTH;
-}
-
-/* ==========================================================================
- * Debug/Diagnostic Hooks
- * ========================================================================== */
-
-/**
- * @brief Crude blocking busy-wait used by the fatal-fault LED indicator.
- *
- * Must not depend on the scheduler or SysTick (it runs with interrupts
- * disabled from a fault hook). The iteration count is approximate; the LED
- * *cadence*, not exact timing, identifies the fault.
- *
- * @param loops Number of empty loop iterations to spin.
- */
-static void fatal_fault_busy_wait(volatile uint32_t loops)
-{
-    while (loops > 0U)
-    {
-        loops--;
-    }
-}
-
-void vApplicationStackOverflowHook(TaskHandle_t xTask, char* pcTaskName)
-{
-    (void)xTask;
-    (void)pcTaskName;
-
-    /* Halt immediately: the stack is corrupt, so do nothing stack-heavy. */
-    taskDISABLE_INTERRUPTS();
-
-    /* Defensive: ensure the LED GPIO is configured even if init never ran. */
-    (void)BSP_LED_Init(LED_RED);
-
-    for (;;)
-    {
-        /* 3 fast blinks ... */
-        for (uint32_t blink = 0U; blink < 3U; blink++)
-        {
-            (void)BSP_LED_On(LED_RED);
-            fatal_fault_busy_wait(FATAL_FAULT_BLINK_ON_LOOPS);
-            (void)BSP_LED_Off(LED_RED);
-            fatal_fault_busy_wait(FATAL_FAULT_BLINK_OFF_LOOPS);
-        }
-        /* ... then a long pause, repeat forever. */
-        fatal_fault_busy_wait(FATAL_FAULT_BLINK_GAP_LOOPS);
-    }
-}
-
-/**
- * @brief Malloc Failed Hook - Called when pvPortMalloc fails
- *
- * Note: This project uses static allocation, so this should not be called.
- * If it is called, it indicates a configuration error.
- */
-void vApplicationMallocFailedHook(void)
-{
-    LOG_ERR("");
-    LOG_ERR("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
-    LOG_ERR("!!! MALLOC FAILED !!!");
-    LOG_ERR("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
-    LOG_ERR("FreeRTOS heap allocation failed!");
-    LOG_ERR("This should not happen with static allocation.");
-    LOG_ERR("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
-    LOG_ERR("");
-
-    taskDISABLE_INTERRUPTS();
-    for (;;)
-    {
-        /* Infinite loop */
-    }
-}
-
-/* Idle Hook */
-void vApplicationIdleHook(void) { /* Called when the idle task runs */ }
-
-/* Tick Hook */
-void vApplicationTickHook(void) { /* Called every tick interrupt */ }
-
-/* ==========================================================================
- * LwIP Memory Monitoring
- * ========================================================================== */
+unsigned long getRunTimeCounterValue(void) { return HAL_GetTick(); }
 
 #if LWIP_STATS
 /**
@@ -375,10 +281,6 @@ bool check_lwip_memory_critical(void)
 }
 #endif /* LWIP_STATS */
 
-/* ==========================================================================
- * Task Stack Monitoring
- * ========================================================================== */
-
 /**
  * @brief Print stack usage for all tasks
  *
@@ -417,6 +319,63 @@ void print_task_stack_usage(void)
     }
 
     LOG_INF("================================================");
+}
+
+void tx_application_define(void* first_unused_memory)
+{
+    bool   isError = false;
+    UINT   threadxApiStatus;
+    size_t i;
+
+    (void)first_unused_memory;
+
+    tx_thread_stack_error_notify(AppTask_StackErrorHook);
+
+    threadxApiStatus = tx_event_flags_create(&AppTask_TaskInitDoneEvent,
+                                             "Task Init Done Event Group.");
+    isError          = (TX_SUCCESS != threadxApiStatus);
+
+    if (!isError)
+    {
+        threadxApiStatus =
+            tx_byte_pool_create(&AppTask_ThreadBytePool0, "byte pool 0",
+                                AppTask_MemoryPool, APPTASK_BYTE_POOL_SIZE);
+        isError = (TX_SUCCESS != threadxApiStatus);
+    }
+
+    if (!isError)
+    {
+        for (i = 0U; i < (sizeof(kAppThreadDefs) / sizeof(kAppThreadDefs[0]));
+             i++)
+        {
+            threadxApiStatus = AppTask_CreateThread(&AppTask_ThreadBytePool0,
+                                                    &kAppThreadDefs[i]);
+            if (TX_SUCCESS != threadxApiStatus)
+            {
+                isError = true;
+            }
+        }
+    }
+
+    if (!isError)
+    {
+        ULONG actual_flags = 0UL;
+
+        (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
+                                 APPTASK_MAIN_TASK_EVENT_MASK, TX_OR);
+        (void)tx_event_flags_get(&AppTask_TaskInitDoneEvent,
+                                 APPTASK_ALL_TASK_EVENT_MASK, TX_AND,
+                                 &actual_flags, TX_WAIT_FOREVER);
+
+        DigitalOutput_Init();
+        DigitalOutput_SyncLcd();
+    }
+    else
+    {
+        LOG_ERR(
+            "[Main] tx_application_define failed to fully initialize "
+            "application resources/threads");
+    }
 }
 
 /* Main Entry Point */
@@ -463,7 +422,7 @@ int main(void)
 
     tx_kernel_enter();
 
-    /* Should never reach here - MISRA 15.6 compliant compound statement */
+    /* Should never reach here */
     while (1)
     {
         /* Infinite loop */
@@ -471,148 +430,62 @@ int main(void)
     return 0;
 }
 
-void tx_application_define(void* first_unused_memory)
+/* ========================================================================== */
+/*                 Private Functions                                          */
+/* ========================================================================== */
+
+static UINT AppTask_CreateThread(TX_BYTE_POOL*              pool,
+                                 const AppTask_ThreadDef_t* def)
 {
-    UINT eventGroupCreateStatus = TX_CALLER_ERROR;
+    UINT  threadxApiStatus;
+    CHAR* pointer = TX_NULL;
 
-    eventGroupCreateStatus = tx_event_flags_create(
-        AppTask_TaskInitDoneEvent, "Task Init Done Event Group.");
+    threadxApiStatus = tx_byte_allocate(
+        pool, (VOID**)&pointer, APPTASK_DEFAULT_THREAD_STACK_SIZE, TX_NO_WAIT);
 
-    if (TX_SUCCESS == eventGroupCreateStatus)
+    if (TX_SUCCESS == threadxApiStatus)
     {
-        /* Initialize sub-systems */
-        tx_byte_pool_create(&byte_pool_0, "byte pool 0", memory_area, DEMO_BYTE_POOL_SIZE);
+        threadxApiStatus = tx_thread_create(
+            def->tcb, def->name, def->entry_function, 0, pointer,
+            APPTASK_DEFAULT_THREAD_STACK_SIZE, APPTASK_DEFAULT_THREAD_PRIORITY,
+            APPTASK_DEFAULT_THREAD_PREEMPT_THRESH, TX_NO_TIME_SLICE,
+            TX_AUTO_START);
+    }
 
-        (void)xTaskCreateStatic(vLoggingTask, "Log", LOG_TASK_STACK_SIZE, NULL,
-                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                                xLogTaskStack, &xLogTaskTCB);
+    if (TX_SUCCESS != threadxApiStatus)
+    {
+        printf("failed to create %s thread\r\n", def->name);
+    }
 
-        (void)xTaskCreateStatic(vModbusTask, "Modbus", MODBUS_TASK_STACK_SIZE,
-                                NULL, (UBaseType_t)(tskIDLE_PRIORITY + 2U),
-                                xModbusTaskStack, &xModbusTaskTCB);
+    return threadxApiStatus;
+}
 
-        (void)xTaskCreateStatic(vFotaTask, "Fota", FOTA_TASK_STACK_SIZE, NULL,
-                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                                xFotaTaskStack, &xFotaTaskTCB);
+static void AppTask_StackErrorHook(TX_THREAD* threadPtr)
+{
+    volatile const char* threadName = threadPtr->tx_thread_name;
 
-        (void)xTaskCreateStatic(vMonitorTask, "Monitor",
-                                MONITOR_TASK_STACK_SIZE, NULL,
-                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                                xMonitorTaskStack, &xMonitorTaskTCB);
+    /* Defensive: ensure the LED GPIO is configured even if init never ran. */
+    (void)BSP_LED_Init(LED_RED);
 
-        (void)xTaskCreateStatic(vTcpEchoTask, "TcpEcho",
-                                TCP_ECHO_TASK_STACK_SIZE, NULL,
-                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                                xTcpEchoTaskStack, &xTcpEchoTaskTCB);
-
-        (void)xTaskCreateStatic(vLcdManageTask, "LCDMan",
-                                LCD_MANAGE_TASK_STACK_SIZE, NULL,
-                                (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                                xLcdManageTaskStack, &xLcdManageTaskTCB);
-
-        xEventGroupSync(AppTask_TaskInitDoneEvent, APPTASK_MAIN_TASK_EVENT_MASK,
-                        APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
-
-        DigitalOutput_Init();
-        DigitalOutput_SyncLcd();
-
-        /* Counter for sub-interval updates (ADC/AO every 3 s = 6 × 500 ms) */
-        uint32_t update_counter = 0U;
-
-        for (;;)
+    for (;;)
+    {
+        /* 3 fast blinks ... */
+        for (uint32_t blink = 0U; blink < 3U; blink++)
         {
-            /* Main loop: 500 ms interval */
-            vTaskDelay(pdMS_TO_TICKS(500));
-
-            /* Digital inputs: every loop (500 ms) */
-            for (uint8_t digitalInputChannelIndex = BSP_GPIODI_INDEX_0;
-                 digitalInputChannelIndex <= BSP_GPIODI_INDEX_7;
-                 digitalInputChannelIndex++)
-            {
-                uint32_t digitalInputValue;
-                bool     digitalInputStatus;
-
-                if (BSP_GPIODI_Read(digitalInputChannelIndex,
-                                    &digitalInputValue) == BSP_OK)
-                {
-                    if (digitalInputValue == GPIO_PIN_SET)
-                    {
-                        digitalInputStatus = true;
-                    }
-                    else
-                    {
-                        digitalInputStatus = false;
-                    }
-                    LcdManager_UpdateDigitalInputStatus(
-                        digitalInputChannelIndex, digitalInputStatus);
-                }
-            }
-
-            /* RTC time: every loop (500 ms) */
-            App_RTC_TimeTypeDef timeDate;
-            if (RTC_Manager_GetTimeAndDate(&timeDate))
-            {
-                LcdManager_UpdateTime(timeDate.hours, timeDate.minutes,
-                                      timeDate.seconds);
-            }
-
-            /* Analog inputs (ADC) and outputs (AO): every 3 s (6 × 500 ms) */
-            update_counter++;
-            if (update_counter >= 6U)
-            {
-                uint16_t pwm_0_amplitude;
-                uint16_t pwm_1_amplitude;
-
-                update_counter = 0U;
-
-                /* Update analog inputs (ADC) on LCD */
-                if (BSP_ADC1_IsFilterSettled() != 0)
-                {
-                    float32_t raw_volts;
-                    if (BSP_OK == BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A0,
-                                                            &raw_volts))
-                    {
-                        LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A0,
-                                                     raw_volts);
-                    }
-
-                    if (BSP_OK == BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A1,
-                                                            &raw_volts))
-                    {
-                        LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A1,
-                                                     raw_volts);
-                    }
-                    if (BSP_OK == BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A2,
-                                                            &raw_volts))
-                    {
-                        LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A2,
-                                                     raw_volts);
-                    }
-                    if (BSP_OK == BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A3,
-                                                            &raw_volts))
-                    {
-                        LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A3,
-                                                     raw_volts);
-                    }
-                }
-
-                /* Update analog outputs (PWM duty cycles) on LCD */
-                jerry_device_holding_registers_t* regs =
-                    jerry_device_get_holding_registers();
-                RegisterLock_Acquire();
-                pwm_0_amplitude = (uint16_t)regs->pwm_0_amplitude;
-                pwm_1_amplitude = (uint16_t)regs->pwm_1_amplitude;
-                RegisterLock_Release();
-
-                LcdManager_UpdateAnalogOutput(0, pwm_0_amplitude);
-                LcdManager_UpdateAnalogOutput(1, pwm_1_amplitude);
-            }
+            (void)BSP_LED_On(LED_RED);
+            AppTask_FatalFaultBusyWait(FATAL_FAULT_BLINK_ON_LOOPS);
+            (void)BSP_LED_Off(LED_RED);
+            AppTask_FatalFaultBusyWait(FATAL_FAULT_BLINK_OFF_LOOPS);
         }
+        /* ... then a long pause, repeat forever. */
+        AppTask_FatalFaultBusyWait(FATAL_FAULT_BLINK_GAP_LOOPS);
     }
 }
 
-/* Main Task */
-void vMainTask(void* pvParameters) { (void)pvParameters; }
-
-void          configureTimerForRunTimeStats(void) { /* no config need */ }
-unsigned long getRunTimeCounterValue(void) { return HAL_GetTick(); }
+static void AppTask_FatalFaultBusyWait(volatile uint32_t loops)
+{
+    while (loops > 0U)
+    {
+        loops--;
+    }
+}

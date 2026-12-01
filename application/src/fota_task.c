@@ -14,8 +14,13 @@ void vFotaTask(void* pvParameters)
 
     /* Initialize FOTA (Flash, Security, etc.) */
 
-    xEventGroupSync(AppTask_TaskInitDoneEvent, APPTASK_FOTA_TASK_EVENT_MASK,
-                    APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
+    ULONG actual_flags = 0UL;
+
+    (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
+                             APPTASK_FOTA_TASK_EVENT_MASK, TX_OR);
+    (void)tx_event_flags_get(&AppTask_TaskInitDoneEvent,
+                             APPTASK_ALL_TASK_EVENT_MASK, TX_AND, &actual_flags,
+                             TX_WAIT_FOREVER);
 
     for (;;)
     {

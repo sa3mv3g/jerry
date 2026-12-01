@@ -1,4 +1,4 @@
-#include "lcd_manager.h"
+/ #include "lcd_manager.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -28,7 +28,7 @@
 #define LCD_MANAGER_DIGITAL_OUTPUT_ROW_ID     (2U)
 #define LCD_MANAGER_DIGITAL_INPUT_ROW_ID      (1U)
 
-static char gLcdStrings[LCD_MANAGER_ROWS_MAX][LCD_MANAGER_COLS_MAX + 1];
+    static char gLcdStrings[LCD_MANAGER_ROWS_MAX][LCD_MANAGER_COLS_MAX + 1];
 static SemaphoreHandle_t gUpdateLcdSem;
 static StaticSemaphore_t gUpdateLcdSemBuff;
 static uint8_t           gIpLastOctet                    = 0;
@@ -227,9 +227,13 @@ void vLcdManageTask(void* pvParameters)
 
     HAL_IWDG_Refresh(&hiwdg);
 
-    xEventGroupSync(AppTask_TaskInitDoneEvent,
-                    APPTASK_LCDMANAGE_TASK_EVENT_MASK,
-                    APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
+    ULONG actual_flags = 0UL;
+
+    (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
+                             APPTASK_LCDMANAGE_TASK_EVENT_MASK, TX_OR);
+    (void)tx_event_flags_get(&AppTask_TaskInitDoneEvent,
+                             APPTASK_ALL_TASK_EVENT_MASK, TX_AND, &actual_flags,
+                             TX_WAIT_FOREVER);
 
     /* Main task loop */
     for (;;)
