@@ -9,7 +9,7 @@
  *
  * Features:
  *   - No dynamic memory allocation (all static allocation)
- *   - Thread-safe design for FreeRTOS environments
+ *   - Thread-safe design for RTOS environments
  *   - Support for multiple LCD instances
  *   - Custom character support
  *   - Backlight control

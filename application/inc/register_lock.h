@@ -19,7 +19,7 @@
  * (e.g. PWM frequency, build number, float calibration values) on the
  * Cortex-M33, which does not guarantee atomic access to misaligned words.
  *
- * These functions provide a single FreeRTOS mutex that guards every access to
+ * These functions provide a single ThreadX mutex that guards every access to
  * the shared register data. The lock is held only for the short duration of a
  * register access; do not perform blocking I/O while holding it.
  */

@@ -5,33 +5,36 @@
 
 #include "register_lock.h"
 
-#include "semphr.h"
+#include <stdbool.h>
+
 #include "tx_api.h"
 
-/** Mutex guarding all access to the shared Modbus register data. */
-static SemaphoreHandle_t s_register_mutex = NULL;
+/** Static ThreadX mutex guarding the shared Modbus register data. */
+static TX_MUTEX s_register_mutex;
 
-/** Static storage for the register-data mutex. */
-static StaticSemaphore_t s_register_mutex_buffer;
+/** True once RegisterLock_Init() has created the mutex. */
+static bool s_register_mutex_ready = false;
 
 void RegisterLock_Init(void)
 {
-    /* Static allocation — safe to create before the scheduler starts. */
-    s_register_mutex = xSemaphoreCreateMutexStatic(&s_register_mutex_buffer);
+    /* Static allocation; safe to call before threads start. */
+    s_register_mutex_ready =
+        (tx_mutex_create(&s_register_mutex, "register_lock", TX_INHERIT) ==
+         TX_SUCCESS);
 }
 
 void RegisterLock_Acquire(void)
 {
-    if (s_register_mutex != NULL)
+    if (s_register_mutex_ready)
     {
-        (void)xSemaphoreTake(s_register_mutex, portMAX_DELAY);
+        (void)tx_mutex_get(&s_register_mutex, TX_WAIT_FOREVER);
     }
 }
 
 void RegisterLock_Release(void)
 {
-    if (s_register_mutex != NULL)
+    if (s_register_mutex_ready)
     {
-        (void)xSemaphoreGive(s_register_mutex);
+        (void)tx_mutex_put(&s_register_mutex);
     }
 }

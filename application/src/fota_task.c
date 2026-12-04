@@ -4,11 +4,10 @@
  */
 
 #include "app_tasks.h"
-#include "task.h"
 #include "tx_api.h"
 
-/* FOTA Task */
-void vFotaTask(void* pvParameters)
+/* FOTA Thread */
+void AppTask_FotaThread(ULONG pvParameters)
 {
     (void)pvParameters;
 
@@ -27,6 +26,6 @@ void vFotaTask(void* pvParameters)
         /* Check for updates */
         /* Verify signature */
         /* Write to dual bank */
-        vTaskDelay(pdMS_TO_TICKS(5000));
+        tx_thread_sleep(TX_MS_TO_TICKS(5000));
     }
 }

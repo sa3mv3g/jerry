@@ -304,7 +304,7 @@ for (;;) {
     if (p != NULL) {
         netif->input(p, netif);
     }
-    vTaskDelay(1);  // Small delay to prevent CPU hogging
+    tx_thread_sleep(1);  // Small delay to prevent CPU hogging
 }
 ```
 

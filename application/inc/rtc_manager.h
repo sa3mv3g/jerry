@@ -54,4 +54,12 @@ uint32_t RTC_Manager_GetTimeWithMs(App_RTC_TimeTypeDef *pTimeDate);
  */
 bool RTC_Manager_SetTimeAndDate(const App_RTC_TimeTypeDef *pTimeDate);
 
+/**
+ * @brief Set the RTC from a Unix timestamp (used by the SNTP callback)
+ *
+ * @param sec Seconds since 1970-01-01 UTC
+ * @param us  Microseconds within the second
+ */
+void BSP_RTC_SetUnixTimestamp(unsigned int sec, unsigned int us);
+
 #endif  // RTC_MANAGER_H

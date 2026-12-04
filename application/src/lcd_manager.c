@@ -1,4 +1,4 @@
-/ #include "lcd_manager.h"
+#include "lcd_manager.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -11,9 +11,8 @@
 #include "bsp.h"
 #include "bsp_i2c.h"
 #include "lcd_i2c.h"
-#include "semphr.h"
-#include "task.h"
 #include "tx_api.h"
+#include "tx_semaphore.h"
 
 #define LCD_AI_FIELD_WIDTH 9
 #define LCD_AI_BUFFER_SIZE (LCD_AI_FIELD_WIDTH + 1)
@@ -28,20 +27,20 @@
 #define LCD_MANAGER_DIGITAL_OUTPUT_ROW_ID     (2U)
 #define LCD_MANAGER_DIGITAL_INPUT_ROW_ID      (1U)
 
-    static char gLcdStrings[LCD_MANAGER_ROWS_MAX][LCD_MANAGER_COLS_MAX + 1];
-static SemaphoreHandle_t gUpdateLcdSem;
-static StaticSemaphore_t gUpdateLcdSemBuff;
-static uint8_t           gIpLastOctet                    = 0;
-static uint8_t           gModbusAddress                  = 0;
-static uint8_t           gDigitalInput                   = 0;
-static uint8_t           gRtcHours                       = 0;
-static uint8_t           gRtcMinutes                     = 0;
-static uint8_t           gRtcSeconds                     = 0;
-static uint16_t          gDigitalOutput                  = 0;
-static uint16_t          gAnalogOutput[4]                = {0};
-static float             gAnalogInput[4]                 = {0.0f};
-static volatile bool     gRowDirty[LCD_MANAGER_ROWS_MAX] = {false};
-static LcdI2cHandle      lcd_handle;
+    static char LcdManager_Strings[LCD_MANAGER_ROWS_MAX]
+                                  [LCD_MANAGER_COLS_MAX + 1];
+static TX_SEMAPHORE  LcdManager_UpdateSem;
+static uint8_t       LcdManager_IpLastOctet                    = 0;
+static uint8_t       LcdManager_ModbusAddress                  = 0;
+static uint8_t       LcdManager_DigitalInput                   = 0;
+static uint8_t       LcdManager_RtcHours                       = 0;
+static uint8_t       LcdManager_RtcMinutes                     = 0;
+static uint8_t       LcdManager_RtcSeconds                     = 0;
+static uint16_t      LcdManager_DigitalOutput                  = 0;
+static uint16_t      LcdManager_AnalogOutput[4]                = {0};
+static float         LcdManager_AnalogInput[4]                 = {0.0f};
+static volatile bool LcdManager_RowDirty[LCD_MANAGER_ROWS_MAX] = {false};
+static LcdI2cHandle  lcd_handle;
 
 /**
  * @brief Mark an LCD row as needing a redraw and wake the LCD task.
@@ -51,13 +50,13 @@ static void lcdManager_MarkRowDirty(uint8_t row)
 {
     if (row < LCD_MANAGER_ROWS_MAX)
     {
-        taskENTER_CRITICAL();
-        gRowDirty[row] = true;
-        taskEXIT_CRITICAL();
+        UINT saved               = tx_interrupt_control(TX_INT_DISABLE);
+        LcdManager_RowDirty[row] = true;
+        (void)tx_interrupt_control(saved);
 
-        if (gUpdateLcdSem != NULL)
+        if (LcdManager_UpdateSem.tx_semaphore_id == TX_SEMAPHORE_ID)
         {
-            (void)xSemaphoreGive(gUpdateLcdSem);
+            (void)tx_semaphore_ceiling_put(&LcdManager_UpdateSem, 1U);
         }
     }
 }
@@ -70,13 +69,13 @@ static void lcdManager_MarkRowDirty(uint8_t row)
 static bool lcdManager_ClearRowDirty(uint8_t row)
 {
     bool was_dirty = false;
-    taskENTER_CRITICAL();
-    if (gRowDirty[row])
+    UINT saved     = tx_interrupt_control(TX_INT_DISABLE);
+    if (LcdManager_RowDirty[row])
     {
-        gRowDirty[row] = false;
-        was_dirty      = true;
+        LcdManager_RowDirty[row] = false;
+        was_dirty                = true;
     }
-    taskEXIT_CRITICAL();
+    (void)tx_interrupt_control(saved);
     return was_dirty;
 }
 
@@ -87,29 +86,32 @@ static int32_t lcdManager_Send(uint8_t i2c_address, const uint8_t* data,
 static void update_row_0(void)
 {
     char temp[32];
-    if (gRtcHours >= 24 || gRtcMinutes >= 60 || gRtcSeconds >= 60)
+    if (LcdManager_RtcHours >= 24 || LcdManager_RtcMinutes >= 60 ||
+        LcdManager_RtcSeconds >= 60)
     {
-        snprintf(temp, sizeof(temp), "IP:%02X MB:%02X --:--:--", gIpLastOctet,
-                 gModbusAddress);
+        snprintf(temp, sizeof(temp), "IP:%02X MB:%02X --:--:--",
+                 LcdManager_IpLastOctet, LcdManager_ModbusAddress);
     }
     else
     {
         snprintf(temp, sizeof(temp), "IP:%02X MB:%02X %02u:%02u:%02u",
-                 gIpLastOctet, gModbusAddress, (unsigned)gRtcHours,
-                 (unsigned)gRtcMinutes, (unsigned)gRtcSeconds);
+                 LcdManager_IpLastOctet, LcdManager_ModbusAddress,
+                 (unsigned)LcdManager_RtcHours, (unsigned)LcdManager_RtcMinutes,
+                 (unsigned)LcdManager_RtcSeconds);
     }
-    strncpy(gLcdStrings[0], temp, LCD_MANAGER_COLS_MAX);
-    gLcdStrings[0][LCD_MANAGER_COLS_MAX] = '\0';
+    strncpy(LcdManager_Strings[0], temp, LCD_MANAGER_COLS_MAX);
+    LcdManager_Strings[0][LCD_MANAGER_COLS_MAX] = '\0';
     lcdManager_MarkRowDirty(0U);
 }
 
 static void update_row_1(void)
 {
     char temp[32];
-    snprintf(temp, sizeof(temp), "%02X %04X %05u %05u ", gDigitalInput,
-             gDigitalOutput, gAnalogOutput[0] % 100000U,
-             gAnalogOutput[1] % 100000U);
-    snprintf(gLcdStrings[1], LCD_MANAGER_COLS_MAX + 1, "%.*s",
+    snprintf(temp, sizeof(temp), "%02X %04X %05u %05u ",
+             LcdManager_DigitalInput, LcdManager_DigitalOutput,
+             LcdManager_AnalogOutput[0] % 100000U,
+             LcdManager_AnalogOutput[1] % 100000U);
+    snprintf(LcdManager_Strings[1], LCD_MANAGER_COLS_MAX + 1, "%.*s",
              LCD_MANAGER_COLS_MAX, temp);
     lcdManager_MarkRowDirty(1U);
 }
@@ -173,31 +175,33 @@ static void format_ai(char* buf, float val)
 static void update_row_2(void)
 {
     char ai0[10], ai1[10];
-    format_ai(ai0, gAnalogInput[0]);
-    format_ai(ai1, gAnalogInput[1]);
-    snprintf(gLcdStrings[2], LCD_MANAGER_COLS_MAX + 1, "%s %s ", ai0, ai1);
+    format_ai(ai0, LcdManager_AnalogInput[0]);
+    format_ai(ai1, LcdManager_AnalogInput[1]);
+    snprintf(LcdManager_Strings[2], LCD_MANAGER_COLS_MAX + 1, "%s %s ", ai0,
+             ai1);
     lcdManager_MarkRowDirty(2U);
 }
 
 static void update_row_3(void)
 {
     char ai2[10], ai3[10];
-    format_ai(ai2, gAnalogInput[2]);
-    format_ai(ai3, gAnalogInput[3]);
-    snprintf(gLcdStrings[3], LCD_MANAGER_COLS_MAX + 1, "%s %s ", ai2, ai3);
+    format_ai(ai2, LcdManager_AnalogInput[2]);
+    format_ai(ai3, LcdManager_AnalogInput[3]);
+    snprintf(LcdManager_Strings[3], LCD_MANAGER_COLS_MAX + 1, "%s %s ", ai2,
+             ai3);
     lcdManager_MarkRowDirty(3U);
 }
 
-void vLcdManageTask(void* pvParameters)
+void AppTask_LcdManThread(ULONG pvParameters)
 {
     (void)pvParameters;
     LcdI2cError err;
 
-    gUpdateLcdSem = xSemaphoreCreateBinaryStatic(&gUpdateLcdSemBuff);
-    memset(gLcdStrings, (char)' ', sizeof(gLcdStrings));
+    (void)tx_semaphore_create(&LcdManager_UpdateSem, "LCD Update", 0U);
+    memset(LcdManager_Strings, (char)' ', sizeof(LcdManager_Strings));
     for (uint8_t lcdRow = 0; lcdRow < LCD_MANAGER_ROWS_MAX; lcdRow++)
     {
-        gLcdStrings[lcdRow][LCD_MANAGER_COLS_MAX] = 0;
+        LcdManager_Strings[lcdRow][LCD_MANAGER_COLS_MAX] = 0;
     }
 
     update_row_0();
@@ -239,7 +243,8 @@ void vLcdManageTask(void* pvParameters)
     for (;;)
     {
         /* Block until at least one row has been marked dirty. */
-        if ((xSemaphoreTake(gUpdateLcdSem, portMAX_DELAY) == pdTRUE) &&
+        if ((tx_semaphore_get(&LcdManager_UpdateSem, TX_WAIT_FOREVER) ==
+             TX_SUCCESS) &&
             (err == kLcdI2cOk))
         {
             bool any_dirty;
@@ -257,7 +262,7 @@ void vLcdManageTask(void* pvParameters)
                     {
                         any_dirty = true;
                         err       = LcdI2c_WriteStringAt(&lcd_handle, 0, lcdRow,
-                                                         gLcdStrings[lcdRow]);
+                                                         LcdManager_Strings[lcdRow]);
                     }
                 }
             } while (any_dirty && (err == kLcdI2cOk));
@@ -271,11 +276,12 @@ int32_t lcdManager_Send(uint8_t i2c_address, const uint8_t* data,
     return BSP_I2C_LcdWrite(i2c_address, (uint8_t*)data, length, timeout_ms);
 }
 
-void LcdManager_IsLcdReady(SemaphoreHandle_t* isLcdReadySem)
+void LcdManager_IsLcdReady(TX_SEMAPHORE* isLcdReadySem)
 {
-    if ((NULL != isLcdReadySem) && (NULL != gUpdateLcdSem))
+    if ((NULL != isLcdReadySem) &&
+        (LcdManager_UpdateSem.tx_semaphore_id == TX_SEMAPHORE_ID))
     {
-        xSemaphoreGive(*isLcdReadySem);
+        (void)tx_semaphore_ceiling_put(isLcdReadySem, 1U);
     }
 }
 
@@ -320,9 +326,9 @@ void LcdManager_UpdateIpv4Address(const char* ip)
             octet_str = last_dot + 1;
         }
 
-        if (!parse_uint8(octet_str, &gIpLastOctet))
+        if (!parse_uint8(octet_str, &LcdManager_IpLastOctet))
         {
-            gIpLastOctet = 0; /* Default on parse error */
+            LcdManager_IpLastOctet = 0; /* Default on parse error */
         }
         update_row_0();
     }
@@ -330,7 +336,7 @@ void LcdManager_UpdateIpv4Address(const char* ip)
 
 void LcdManager_UpdateModbusDeviceAddress(uint8_t address)
 {
-    gModbusAddress = address;
+    LcdManager_ModbusAddress = address;
     update_row_0();
 }
 
@@ -340,11 +346,11 @@ void LcdManager_UpdateDigitalOutputStatus(uint8_t channel, bool value)
     {
         if (value)
         {
-            gDigitalOutput |= (1U << channel);
+            LcdManager_DigitalOutput |= (1U << channel);
         }
         else
         {
-            gDigitalOutput &= ~(1U << channel);
+            LcdManager_DigitalOutput &= ~(1U << channel);
         }
         update_row_1();
     }
@@ -356,11 +362,11 @@ void LcdManager_UpdateDigitalInputStatus(uint8_t channel, bool value)
     {
         if (value)
         {
-            gDigitalInput |= (1U << channel);
+            LcdManager_DigitalInput |= (1U << channel);
         }
         else
         {
-            gDigitalInput &= ~(1U << channel);
+            LcdManager_DigitalInput &= ~(1U << channel);
         }
         update_row_1();
     }
@@ -368,9 +374,9 @@ void LcdManager_UpdateDigitalInputStatus(uint8_t channel, bool value)
 
 void LcdManager_UpdateTime(uint8_t hours, uint8_t minutes, uint8_t seconds)
 {
-    gRtcHours   = hours;
-    gRtcMinutes = minutes;
-    gRtcSeconds = seconds;
+    LcdManager_RtcHours   = hours;
+    LcdManager_RtcMinutes = minutes;
+    LcdManager_RtcSeconds = seconds;
     update_row_0();
 }
 
@@ -378,7 +384,7 @@ void LcdManager_UpdateAnalogInput(uint8_t channel, float value)
 {
     if (channel < 4)
     {
-        gAnalogInput[channel] = value;
+        LcdManager_AnalogInput[channel] = value;
         if (channel < 2)
         {
             update_row_2();
@@ -394,7 +400,7 @@ void LcdManager_UpdateAnalogOutput(uint8_t channel, uint16_t value)
 {
     if (channel < 4)
     {
-        gAnalogOutput[channel] = value;
+        LcdManager_AnalogOutput[channel] = value;
         update_row_1();
     }
 }
@@ -423,7 +429,7 @@ void LcdManager_ShowVersionSplash(uint16_t version_major,
     }
 
     /* Hold the splash screen for the requested duration */
-    vTaskDelay(pdMS_TO_TICKS(display_ms));
+    tx_thread_sleep(TX_MS_TO_TICKS(display_ms));
 
     /* Clear the display so normal operation can begin */
     LcdI2c_Clear(&lcd_handle);

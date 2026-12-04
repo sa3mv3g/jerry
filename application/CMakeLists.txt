@@ -90,7 +90,6 @@ set(APP_INCLUDE_DIRECTORIES "")
 
 # Define the base path for your dependencies
 set(DEPS_PATH "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/")
-set(LWIP_DEPS_PATH "${DEPS_PATH}/lwip")
 
 # All cmake FetchContent_Declare's target should be of
 # /FCD_.*/ to make name unique.
@@ -102,9 +101,9 @@ message(STATUS "")
 message(STATUS "=== Fetching External Dependencies ===")
 
 FetchContent_Declare(
-    FCD_stm32_mw_lwip
-    GIT_REPOSITORY https://github.com/STMicroelectronics/stm32-mw-lwip.git
-    GIT_TAG        v2.1.3_20241213
+    FCD_netxduo
+    GIT_REPOSITORY https://github.com/eclipse-threadx/netxduo.git
+    GIT_TAG        master
     GIT_PROGRESS   TRUE
 )
 
@@ -137,11 +136,25 @@ FetchContent_Declare(
     GIT_PROGRESS   TRUE
 )
 
-message("fetching lwip")
-FetchContent_MakeAvailable(FCD_stm32_mw_lwip)
+message("fetching netx duo")
+FetchContent_MakeAvailable(FCD_netxduo)
+# CMake 3.22 lacks GIT_SUBMODULES support in FetchContent_Declare, so initialize
+# NetX Duo's submodules (azure-sdk-for-c, filex, threadx) manually after fetch.
+FetchContent_GetProperties(FCD_netxduo SOURCE_DIR NXDUO_SRC_DIR)
+execute_process(
+    COMMAND ${GIT_EXECUTABLE_APP} submodule update --init --recursive
+    WORKING_DIRECTORY ${NXDUO_SRC_DIR}
+    RESULT_VARIABLE _nxd_submod_result
+    OUTPUT_QUIET ERROR_QUIET
+)
+if(NOT _nxd_submod_result EQUAL 0)
+    message(WARNING "NetX Duo submodule initialization failed (result ${_nxd_submod_result}); some features may be missing")
+endif()
+
 message("fetching threadx")
 FetchContent_MakeAvailable(FCD_threadx_kernel)
 FetchContent_GetProperties(FCD_threadx_kernel SOURCE_DIR THREADX_SRC_DIR)
+
 message("fetching cmsis")
 FetchContent_MakeAvailable(FCD_cmsis_6)
 FetchContent_GetProperties(FCD_cmsis_6 SOURCE_DIR CMSIS_CORE_PATH)
@@ -161,6 +174,8 @@ message(STATUS "")
 
 add_subdirectory(${BSP_DIR})
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lcd_i2c)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/modbus)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/adc_filter)
 
 # Propagate includes to BSP which uses log macros
 target_include_directories(stm32h563_bsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
@@ -195,9 +210,13 @@ target_include_directories(jerry_app PRIVATE
     inc
     bsp
     src/generated
+    src/nx_port
     "${CMAKE_BINARY_DIR}/generated"
     ${APP_INCLUDE_DIRECTORIES}
     ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lcd_i2c/inc
+    "${CMSIS_DSP_PATH}/Include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/modbus/inc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/adc_filter/inc"
 )
 
 # Add Modbus generated sources to the application
@@ -232,10 +251,10 @@ endif()
 target_link_libraries(jerry_app
     PRIVATE
         "-Wl,--whole-archive"
-        lwip_stack
         stm32h563_bsp
         modbus_stack
         azrtos::threadx
+        netxduo
         "-Wl,--no-whole-archive"
         adc_filter
         lcd_i2c
@@ -266,6 +285,7 @@ add_dependencies(jerry_app jerry_secure_app generate_app_version)
 # Compiler options are inherited from toolchain but we can add more specific ones
 target_compile_options(jerry_app PRIVATE
     -Wall -Wextra -Werror -Wfatal-errors
+    -DNX_INCLUDE_USER_DEFINE_FILE
     $<$<CONFIG:Debug>:-gdwarf-4>
 )
 
