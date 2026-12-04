@@ -7,7 +7,7 @@
 #include "tx_api.h"
 
 /* FOTA Thread */
-void AppTask_FotaThread(void* pvParameters)
+void AppTask_FotaThread(ULONG pvParameters)
 {
     (void)pvParameters;
 

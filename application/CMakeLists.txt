@@ -174,6 +174,8 @@ message(STATUS "")
 
 add_subdirectory(${BSP_DIR})
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lcd_i2c)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/modbus)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/adc_filter)
 
 # Propagate includes to BSP which uses log macros
 target_include_directories(stm32h563_bsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
@@ -212,6 +214,9 @@ target_include_directories(jerry_app PRIVATE
     "${CMAKE_BINARY_DIR}/generated"
     ${APP_INCLUDE_DIRECTORIES}
     ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lcd_i2c/inc
+    "${CMSIS_DSP_PATH}/Include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/modbus/inc"
+    "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/adc_filter/inc"
 )
 
 # Add Modbus generated sources to the application

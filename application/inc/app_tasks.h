@@ -45,11 +45,11 @@ extern TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
 extern UCHAR                AppTask_MemoryPool[APPTASK_BYTE_POOL_SIZE];
 
 /* Task Function Prototypes */
-void AppTask_LogThread(void* pvParameters);
-void AppTask_ModbusThread(void* pvParameters);
-void AppTask_FotaThread(void* pvParameters);
-void AppTask_MonitorThread(void* pvParameters);
-void AppTask_NetworkThread(void* pvParameters);
-void AppTask_LcdManThread(void* pvParameters);
+void AppTask_LogThread(ULONG pvParameters);
+void AppTask_ModbusThread(ULONG pvParameters);
+void AppTask_FotaThread(ULONG pvParameters);
+void AppTask_MonitorThread(ULONG pvParameters);
+void AppTask_NetworkThread(ULONG pvParameters);
+void AppTask_LcdManThread(ULONG pvParameters);
 
 #endif /* APP_TASKS_H */

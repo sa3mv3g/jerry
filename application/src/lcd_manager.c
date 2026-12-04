@@ -1,4 +1,4 @@
-/ #include "lcd_manager.h"
+#include "lcd_manager.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -12,6 +12,7 @@
 #include "bsp_i2c.h"
 #include "lcd_i2c.h"
 #include "tx_api.h"
+#include "tx_semaphore.h"
 
 #define LCD_AI_FIELD_WIDTH 9
 #define LCD_AI_BUFFER_SIZE (LCD_AI_FIELD_WIDTH + 1)
@@ -191,7 +192,7 @@ static void update_row_3(void)
     lcdManager_MarkRowDirty(3U);
 }
 
-void AppTask_LcdManThread(void* pvParameters)
+void AppTask_LcdManThread(ULONG pvParameters)
 {
     (void)pvParameters;
     LcdI2cError err;

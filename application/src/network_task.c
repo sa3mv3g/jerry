@@ -289,7 +289,7 @@ static void NetworkMdns_Update(void)
 /*                 Public Functions                                           */
 /* ========================================================================== */
 
-void AppTask_NetworkThread(void* pvParameters)
+void AppTask_NetworkThread(ULONG pvParameters)
 {
     ULONG actual_status = 0UL;
     ULONG address       = 0UL;

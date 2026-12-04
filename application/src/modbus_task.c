@@ -122,7 +122,7 @@ static uint32_t       modbus_read_eeprom(uint16_t address, uint8_t *const value,
  * Public Functions
  * ========================================================================== */
 
-void AppTask_ModbusThread(void *pvParameters)
+void AppTask_ModbusThread(ULONG pvParameters)
 {
     (void)pvParameters;
 

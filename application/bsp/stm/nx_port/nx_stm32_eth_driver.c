@@ -1815,6 +1815,7 @@ static UINT  _nx_driver_hardware_initialize(NX_IP_DRIVER *driver_req_ptr)
 /**************************************************************************/
 static UINT  _nx_driver_hardware_enable(NX_IP_DRIVER *driver_req_ptr)
 {
+  (void)driver_req_ptr;
 
   /* Call STM32 library to start Ethernet operation.  */
   HAL_ETH_Start_IT(&eth_handle);
@@ -1869,6 +1870,7 @@ static UINT  _nx_driver_hardware_enable(NX_IP_DRIVER *driver_req_ptr)
 /**************************************************************************/
 static UINT  _nx_driver_hardware_disable(NX_IP_DRIVER *driver_req_ptr)
 {
+  (void)driver_req_ptr;
 
   HAL_ETH_Stop(&eth_handle);
 
@@ -2019,7 +2021,7 @@ static UINT  _nx_driver_hardware_packet_send(NX_PACKET *packet_ptr)
   memset(Txbuffer, 0 , ETH_TX_DESC_CNT*sizeof(ETH_BufferTypeDef));
 
 
-  int i = 0;
+  UINT i = 0;
 
   for (pktIdx = packet_ptr;pktIdx != NX_NULL ; pktIdx = pktIdx -> nx_packet_next)
   {
@@ -2117,6 +2119,7 @@ static UINT  _nx_driver_hardware_packet_send(NX_PACKET *packet_ptr)
 /**************************************************************************/
 static UINT  _nx_driver_hardware_multicast_join(NX_IP_DRIVER *driver_req_ptr)
 {
+  (void)driver_req_ptr;
 
 
   /* Increase the multicast count.  */
@@ -2172,6 +2175,7 @@ static UINT  _nx_driver_hardware_multicast_join(NX_IP_DRIVER *driver_req_ptr)
 /**************************************************************************/
 static UINT  _nx_driver_hardware_multicast_leave(NX_IP_DRIVER *driver_req_ptr)
 {
+  (void)driver_req_ptr;
 
   /* Decrease the multicast count.  */
   nx_driver_information.nx_driver_information_multicast_count--;
@@ -2231,6 +2235,7 @@ static UINT  _nx_driver_hardware_multicast_leave(NX_IP_DRIVER *driver_req_ptr)
 /**************************************************************************/
 static UINT  _nx_driver_hardware_get_status(NX_IP_DRIVER *driver_req_ptr)
 {
+  (void)driver_req_ptr;
   INT PHYLinkState;
 
   /* Get link status. */
@@ -2432,6 +2437,7 @@ void HAL_ETH_RxLinkCallback(void **first_packet_ptr, void **last_packet_ptr, uin
 /**************************************************************************/
 static UINT _nx_driver_hardware_capability_set(NX_IP_DRIVER *driver_req_ptr)
 {
+  (void)driver_req_ptr;
 
   return NX_SUCCESS;
 }
@@ -2440,6 +2446,7 @@ static UINT _nx_driver_hardware_capability_set(NX_IP_DRIVER *driver_req_ptr)
 
 void HAL_ETH_RxCpltCallback(ETH_HandleTypeDef *heth)
 {
+  (void)heth;
 
   ULONG deffered_events;
   deffered_events = nx_driver_information.nx_driver_information_deferred_events;
@@ -2464,6 +2471,7 @@ void HAL_ETH_RxCpltCallback(ETH_HandleTypeDef *heth)
 
 void HAL_ETH_TxCpltCallback(ETH_HandleTypeDef *heth)
 {
+  (void)heth;
   ULONG deffered_events;
   deffered_events = nx_driver_information.nx_driver_information_deferred_events;
 #ifdef MULTI_QUEUE_FEATURE

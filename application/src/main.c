@@ -81,9 +81,9 @@ _Static_assert(NX_APP_PACKET_POOL_SIZE <= NX_APP_MEMORY_BUDGET_BYTES,
 typedef struct
 {
     TX_THREAD*  tcb;  /**< ThreadX thread control block. */
-    const CHAR* name; /**< Thread name (used for both tx_thread_create and the
+    CHAR* name;       /**< Thread name (used for both tx_thread_create and the
                          failure message). */
-    void (*entry_function)(void*)
+    void (*entry_function)(ULONG);
 } AppTask_ThreadDef_t;
 
 /* ========================================================================== */
@@ -442,7 +442,7 @@ static UINT AppTask_CreateThread(TX_BYTE_POOL*              pool,
 
 static void AppTask_StackErrorHook(TX_THREAD* threadPtr)
 {
-    const CHAR* threadName = threadPtr->tx_thread_name;
+    (void)threadPtr;
 
     /* Defensive: ensure the LED GPIO is configured even if init never ran. */
     (void)BSP_LED_Init(LED_RED);

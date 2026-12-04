@@ -190,7 +190,7 @@ static void update_lcd_analog(void)
 }
 
 /* Stack Monitor Thread */
-void AppTask_MonitorThread(void* pvParameters)
+void AppTask_MonitorThread(ULONG pvParameters)
 {
     (void)pvParameters;
 

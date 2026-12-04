@@ -213,7 +213,7 @@ void Applog_Syslog(const char *msg)
 #endif
 }
 
-void AppTask_LogThread(void *pvParameters)
+void AppTask_LogThread(ULONG pvParameters)
 {
     (void)pvParameters;
 
