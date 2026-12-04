@@ -12,19 +12,19 @@
 #include "app_tasks.h"
 #include "bsp.h"
 #include "digital_output.h"
+#include "ip_specs.h"
 #include "jerry_device_registers.h"
 #include "lcd_manager.h"
 #include "register_lock.h"
 #include "rtc_manager.h"
+#include "network_sync.h"
+#include "nx_api.h"
+#include "nx_stm32_eth_driver.h"
+#include "nxd_dhcp_client.h"
 #include "tx_api.h"
 #ifdef CMAKE_ENABLE_I2C_DEVICE_SCAN
 #include "i2c_scanner.h"
 #endif
-/* LwIP includes for memory stats */
-#include "lwip/mem.h"
-#include "lwip/memp.h"
-#include "lwip/stats.h"
-#include "network_sync.h"
 
 /* ========================================================================== */
 /*                 Private Definitions and Macros                             */
@@ -33,6 +33,43 @@
 #define FATAL_FAULT_BLINK_ON_LOOPS  (600000U)  /* ~150 ms on  */
 #define FATAL_FAULT_BLINK_OFF_LOOPS (600000U)  /* ~150 ms off */
 #define FATAL_FAULT_BLINK_GAP_LOOPS (4000000U) /* ~1 s pause  */
+
+/*
+ * NetX Duo packet pool sizing (16 KB total budget for this increment):
+ *   payload size   = 1536 B  (>= ETH RxBuffLen 1524; matches the reference
+ *                             DEFAULT_PAYLOAD_SIZE)
+ *   per-packet     = 1536 + sizeof(NX_PACKET)  (sizeof is compiler/config
+ *                    dependent, so it is not hardcoded here)
+ *   packet count   = 9
+ *   pool size      = 9 * (1536 + sizeof(NX_PACKET)) bytes
+ *                    The _Static_assert below enforces <= 16384 B at build time.
+ *   byte pool      = none. nx_stm32_eth_driver.c never calls tx_byte_allocate,
+ *                    so no NetX byte pool is created in this increment.
+ */
+#define NX_APP_PACKET_PAYLOAD_SIZE (1536U)
+#define NX_APP_PACKET_COUNT        (9U)
+#define NX_APP_PACKET_POOL_SIZE \
+    ((NX_APP_PACKET_PAYLOAD_SIZE + sizeof(NX_PACKET)) * NX_APP_PACKET_COUNT)
+#define NX_APP_MEMORY_BUDGET_BYTES (16384U)
+
+_Static_assert(NX_APP_PACKET_POOL_SIZE <= NX_APP_MEMORY_BUDGET_BYTES,
+               "NetX packet pool exceeds the 16 KB budget");
+
+/*
+ * NetX IP instance sizing. These are ThreadX stacks and NetX caches, NOT part
+ * of the 16 KB packet-pool budget above.
+ *   IP helper thread stack = 2048 B, per migration plan sec. 3.1. The helper
+ *     thread runs driver deferred-event processing and periodic NetX timers.
+ *   IP helper thread priority = 1, equal to APPTASK_DEFAULT_THREAD_PRIORITY
+ *     used by the application threads. Not verified against the NetX
+ *     internal-thread requirements; tune on hardware if needed.
+ *   ARP cache = 1024 B, per migration plan sec. 3.1 (small single-segment
+ *     LAN). The exact entry count depends on sizeof(NX_ARP), which was not
+ *     verified against the fetched headers.
+ */
+#define NX_APP_IP_THREAD_STACK_SIZE (2048U)
+#define NX_APP_IP_THREAD_PRIORITY   (1U)
+#define NX_APP_ARP_CACHE_SIZE       (1024U)
 
 /* ========================================================================== */
 /*                 Private Typedefs                                           */
@@ -46,7 +83,7 @@ typedef struct
     TX_THREAD*  tcb;  /**< ThreadX thread control block. */
     const CHAR* name; /**< Thread name (used for both tx_thread_create and the
                          failure message). */
-    VOID (*entry_function)(ULONG)
+    void (*entry_function)(void*)
 } AppTask_ThreadDef_t;
 
 /* ========================================================================== */
@@ -75,13 +112,7 @@ static void AppTask_FatalFaultBusyWait(volatile uint32_t loops);
  * @return ThreadX status code (TX_SUCCESS on success).
  */
 static UINT AppTask_CreateThread(TX_BYTE_POOL*              pool,
-                                 const AppTask_ThreadDef_t* def)
-
-#if LWIP_STATS
-void print_lwip_memory_stats(void);
-bool check_lwip_memory_critical(void);
-#endif
-void print_task_stack_usage(void);
+                                 const AppTask_ThreadDef_t* def);
 
 /* ========================================================================== */
 /*                 Private Variable Declaration                               */
@@ -89,13 +120,28 @@ void print_task_stack_usage(void);
 
 TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
 UCHAR                AppTask_MemoryPool[APPTASK_BYTE_POOL_SIZE];
+/* Packet pool control block and its backing memory. 32-byte aligned to match
+ * the ETH DMA / cache-maintenance granularity used by nx_stm32_eth_driver.h. */
+NX_PACKET_POOL       NetX_PacketPool0;
+UCHAR                NetX_PacketPoolMemory[NX_APP_PACKET_POOL_SIZE]
+    __attribute__((aligned(32)));
+/* NetX IP instance, its ThreadX-managed helper thread stack, and its ARP
+ * cache memory. Stacks and caches are ULONG arrays for word alignment. */
+NX_IP NetX_IpInstance;
+static ULONG NetX_IpThreadStack[NX_APP_IP_THREAD_STACK_SIZE / sizeof(ULONG)];
+static ULONG NetX_ArpCacheMemory[NX_APP_ARP_CACHE_SIZE / sizeof(ULONG)];
+#if CMAKE_ENABLE_DHCP
+/* DHCP client control block. Its internal thread stack is part of the struct
+ * (NX_DHCP_THREAD_STACK_SIZE), so no extra memory is allocated here. */
+static NX_DHCP NetX_DhcpClient;
+#endif
 TX_BYTE_POOL         AppTask_ThreadBytePool0;
 TX_THREAD            AppTask_MainThreadTCB;
 TX_THREAD            AppTask_LogThreadTCB;
 TX_THREAD            AppTask_ModbusThreadTCB;
 TX_THREAD            AppTask_FotaThreadTCB;
 TX_THREAD            AppTask_MonitorThreadTCB;
-TX_THREAD            AppTask_TcpEchoThreadTCB;
+TX_THREAD            AppTask_NetworkThreadTCB;
 TX_THREAD            AppTask_LcdManThreadTCB;
 
 static const AppTask_ThreadDef_t kAppThreadDefs[] = {
@@ -103,7 +149,7 @@ static const AppTask_ThreadDef_t kAppThreadDefs[] = {
     {&AppTask_ModbusThreadTCB, "Modbus", AppTask_ModbusThread},
     {&AppTask_FotaThreadTCB, "Fota", AppTask_FotaThread},
     {&AppTask_MonitorThreadTCB, "Monitor", AppTask_MonitorThread},
-    {&AppTask_TcpEchoThreadTCB, "TcpEcho", AppTask_TcpEchoThread},
+    {&AppTask_NetworkThreadTCB, "Network", AppTask_NetworkThread},
     {&AppTask_LcdManThreadTCB, "LCDMan", AppTask_LcdManThread},
 };
 
@@ -115,216 +161,11 @@ void          configureTimerForRunTimeStats(void) { /* no config need */ }
 
 unsigned long getRunTimeCounterValue(void) { return HAL_GetTick(); }
 
-#if LWIP_STATS
-/**
- * @brief Print LwIP memory statistics
- *
- * Call this function periodically or when debugging memory issues.
- */
-void print_lwip_memory_stats(void)
-{
-    LOG_INF("=== LwIP Memory Statistics ===");
-
-#if MEM_STATS
-    LOG_INF("Heap Memory:");
-    LOG_INF("  Available: %u bytes", (unsigned int)lwip_stats.mem.avail);
-    LOG_INF("  Used:      %u bytes", (unsigned int)lwip_stats.mem.used);
-    LOG_INF("  Max Used:  %u bytes", (unsigned int)lwip_stats.mem.max);
-    LOG_INF("  Errors:    %u", (unsigned int)lwip_stats.mem.err);
-    if (lwip_stats.mem.err > 0)
-    {
-        LOG_INF("  !!! MEMORY ALLOCATION ERRORS DETECTED !!!");
-    }
-#endif
-
-#if MEMP_STATS
-    LOG_INF("\nMemory Pools:");
-
-    /* PBUF pool - check for NULL before accessing */
-    if (lwip_stats.memp[MEMP_PBUF] != NULL)
-    {
-        LOG_INF("  PBUF Pool:");
-        LOG_INF("    Available: %u",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->avail);
-        LOG_INF("    Used:      %u",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->used);
-        LOG_INF("    Max Used:  %u",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->max);
-        LOG_INF("    Errors:    %u",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->err);
-    }
-
-    /* TCP_SEG pool - critical for diagnosing memory leaks with NETCONN_COPY */
-    if (lwip_stats.memp[MEMP_TCP_SEG] != NULL)
-    {
-        LOG_INF("  TCP_SEG Pool:");
-        LOG_INF("    Available: %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_SEG]->avail);
-        LOG_INF("    Used:      %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_SEG]->used);
-        LOG_INF("    Max Used:  %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_SEG]->max);
-        LOG_INF("    Errors:    %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_SEG]->err);
-    }
-
-    /* TCP PCB pool - check for NULL before accessing */
-    if (lwip_stats.memp[MEMP_TCP_PCB] != NULL)
-    {
-        LOG_INF("  TCP_PCB Pool:");
-        LOG_INF("    Available: %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->avail);
-        LOG_INF("    Used:      %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->used);
-        LOG_INF("    Max Used:  %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->max);
-        LOG_INF("    Errors:    %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->err);
-    }
-
-    /* NETCONN pool - check for NULL before accessing */
-    if (lwip_stats.memp[MEMP_NETCONN] != NULL)
-    {
-        LOG_INF("  NETCONN Pool:");
-        LOG_INF("    Available: %u",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->avail);
-        LOG_INF("    Used:      %u",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->used);
-        LOG_INF("    Max Used:  %u",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->max);
-        LOG_INF("    Errors:    %u",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->err);
-    }
-
-    /* Check for errors - with NULL checks and explicit parentheses (MISRA 12.1)
-     */
-    if (((lwip_stats.memp[MEMP_PBUF] != NULL) &&
-         (lwip_stats.memp[MEMP_PBUF]->err > 0)) ||
-        ((lwip_stats.memp[MEMP_TCP_SEG] != NULL) &&
-         (lwip_stats.memp[MEMP_TCP_SEG]->err > 0)) ||
-        ((lwip_stats.memp[MEMP_TCP_PCB] != NULL) &&
-         (lwip_stats.memp[MEMP_TCP_PCB]->err > 0)) ||
-        ((lwip_stats.memp[MEMP_NETCONN] != NULL) &&
-         (lwip_stats.memp[MEMP_NETCONN]->err > 0)))
-    {
-        LOG_ERR("  !!! MEMORY POOL EXHAUSTION DETECTED !!!");
-    }
-#endif
-
-    LOG_INF("==============================");
-}
-
-/**
- * @brief Check if LwIP memory is critically low
- * @return true if memory is critically low, false otherwise
- */
-bool check_lwip_memory_critical(void)
-{
-    bool critical = false;
-
-#if MEM_STATS
-    /* Check if heap is more than 90% used */
-    if (lwip_stats.mem.avail > 0)
-    {
-        uint32_t usage_percent =
-            (lwip_stats.mem.used * 100U) / lwip_stats.mem.avail;
-        if (usage_percent > 90U)
-        {
-            LOG_WRN("WARNING: LwIP heap usage at %u%%",
-                    (unsigned int)usage_percent);
-            critical = true;
-        }
-    }
-
-    /* Check for allocation errors */
-    if (lwip_stats.mem.err > 0)
-    {
-        LOG_ERR("ERROR: LwIP heap allocation errors: %u",
-                (unsigned int)lwip_stats.mem.err);
-        critical = true;
-    }
-#endif
-
-#if MEMP_STATS
-    /* Check PBUF pool - with NULL check and explicit parentheses (MISRA 12.1)
-     */
-    if ((lwip_stats.memp[MEMP_PBUF] != NULL) &&
-        (lwip_stats.memp[MEMP_PBUF]->err > 0))
-    {
-        LOG_ERR("ERROR: PBUF pool exhausted %u times",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->err);
-        critical = true;
-    }
-
-    /* Check TCP PCB pool - with NULL check and explicit parentheses
-     * (MISRA 12.1) */
-    if ((lwip_stats.memp[MEMP_TCP_PCB] != NULL) &&
-        (lwip_stats.memp[MEMP_TCP_PCB]->err > 0))
-    {
-        LOG_ERR("ERROR: TCP_PCB pool exhausted %u times",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->err);
-        critical = true;
-    }
-
-    /* Check NETCONN pool - with NULL check and explicit parentheses
-     * (MISRA 12.1) */
-    if ((lwip_stats.memp[MEMP_NETCONN] != NULL) &&
-        (lwip_stats.memp[MEMP_NETCONN]->err > 0))
-    {
-        LOG_ERR("ERROR: NETCONN pool exhausted %u times",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->err);
-        critical = true;
-    }
-#endif
-
-    return critical;
-}
-#endif /* LWIP_STATS */
-
-/**
- * @brief Print stack usage for all tasks
- *
- * Uses uxTaskGetStackHighWaterMark to show remaining stack space.
- * Lower values indicate higher stack usage.
- */
-void print_task_stack_usage(void)
-{
-    LOG_INF("=== Task Stack Usage ===");
-    LOG_INF("Task Name       Stack High Water Mark (words)");
-    LOG_INF("------------------------------------------------");
-
-    /* Get stack high water mark for each task */
-    TaskHandle_t task_handles[] = {
-        xMainTaskHandle,
-        /* Add other task handles here if needed */
-    };
-    const char* task_names[] = {
-        "Main",
-    };
-
-    for (size_t i = 0; i < (sizeof(task_handles) / sizeof(task_handles[0]));
-         i++)
-    {
-        if (task_handles[i] != NULL)
-        {
-            UBaseType_t hwm = uxTaskGetStackHighWaterMark(task_handles[i]);
-            LOG_INF("%-15s %u", task_names[i], (unsigned int)hwm);
-
-            /* Warn if stack is getting low (less than 50 words remaining) */
-            if (hwm < 50U)
-            {
-                LOG_INF("  !!! WARNING: Stack critically low !!!");
-            }
-        }
-    }
-
-    LOG_INF("================================================");
-}
-
 void tx_application_define(void* first_unused_memory)
 {
     bool   isError = false;
     UINT   threadxApiStatus;
+    UINT   netxApiStatus;
     size_t i;
 
     (void)first_unused_memory;
@@ -341,6 +182,145 @@ void tx_application_define(void* first_unused_memory)
             tx_byte_pool_create(&AppTask_ThreadBytePool0, "byte pool 0",
                                 AppTask_MemoryPool, APPTASK_BYTE_POOL_SIZE);
         isError = (TX_SUCCESS != threadxApiStatus);
+    }
+
+    if (!isError)
+    {
+        /* NetX Duo core init must run before any NetX object is created. */
+        nx_system_initialize();
+
+        netxApiStatus = nx_packet_pool_create(
+            &NetX_PacketPool0, "NetX Packet Pool", NX_APP_PACKET_PAYLOAD_SIZE,
+            NetX_PacketPoolMemory, (ULONG)NX_APP_PACKET_POOL_SIZE);
+        if (NX_SUCCESS != netxApiStatus)
+        {
+            LOG_ERR("[Main] nx_packet_pool_create failed (status %u)",
+                    (unsigned int)netxApiStatus);
+            isError = true;
+        }
+    }
+
+    if (!isError)
+    {
+#if CMAKE_ENABLE_DHCP
+        /* DHCP: the IP instance starts at 0.0.0.0; DHCP assigns the real
+         * address, mask and gateway after nx_dhcp_start(). */
+        ULONG initial_address = IP_ADDRESS(0, 0, 0, 0);
+        ULONG initial_netmask = IP_ADDRESS(0, 0, 0, 0);
+#else
+        /* Static IP: base address + per-device DEVADDR (0-15). */
+        uint8_t dev_addr        = BSP_GetDeviceAddress();
+        ULONG   initial_address = IP_ADDRESS(STATIC_IP_ADDR0, STATIC_IP_ADDR1,
+                                             STATIC_IP_ADDR2,
+                                             (STATIC_IP_ADDR3_BASE + dev_addr));
+        ULONG   initial_netmask = IP_ADDRESS(STATIC_NETMASK0, STATIC_NETMASK1,
+                                             STATIC_NETMASK2, STATIC_NETMASK3);
+#endif
+
+        netxApiStatus = nx_ip_create(
+            &NetX_IpInstance, "Jerry NetX IP Instance", initial_address,
+            initial_netmask, &NetX_PacketPool0, nx_stm32_eth_driver,
+            NetX_IpThreadStack, (ULONG)NX_APP_IP_THREAD_STACK_SIZE,
+            NX_APP_IP_THREAD_PRIORITY);
+        isError = (NX_SUCCESS != netxApiStatus);
+        if (isError)
+        {
+            LOG_ERR("[Main] nx_ip_create failed (status %u)",
+                    (unsigned int)netxApiStatus);
+        }
+
+#if !CMAKE_ENABLE_DHCP
+        if (!isError)
+        {
+            ULONG gateway = IP_ADDRESS(STATIC_GW_ADDR0, STATIC_GW_ADDR1,
+                                       STATIC_GW_ADDR2, STATIC_GW_ADDR3);
+
+            netxApiStatus =
+                nx_ip_gateway_address_set(&NetX_IpInstance, gateway);
+            isError = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_ip_gateway_address_set failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+#endif
+
+        if (!isError)
+        {
+            netxApiStatus = nx_arp_enable(&NetX_IpInstance, NetX_ArpCacheMemory,
+                                          (ULONG)NX_APP_ARP_CACHE_SIZE);
+            isError = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_arp_enable failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+        if (!isError)
+        {
+            netxApiStatus = nx_icmp_enable(&NetX_IpInstance);
+            isError = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_icmp_enable failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+        /* UDP and TCP are needed in both DHCP and static-IP builds (syslog,
+         * Modbus TCP), so these calls live in the common path. */
+        if (!isError)
+        {
+            netxApiStatus = nx_udp_enable(&NetX_IpInstance);
+            isError       = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_udp_enable failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+        if (!isError)
+        {
+            netxApiStatus = nx_tcp_enable(&NetX_IpInstance);
+            isError       = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_tcp_enable failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+#if CMAKE_ENABLE_DHCP
+        if (!isError)
+        {
+            netxApiStatus = nx_dhcp_create(&NetX_DhcpClient, &NetX_IpInstance,
+                                           "Jerry DHCP Client");
+            isError       = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_dhcp_create failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+        if (!isError)
+        {
+            netxApiStatus = nx_dhcp_start(&NetX_DhcpClient);
+            isError       = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_dhcp_start failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+        /* DHCP bind is awaited by AppTask_NetworkThread, not here: blocking
+         * init would stall creation of every application thread. */
+        LOG_INF("[Main] NetX IP init done; bind handled by Network thread");
+#endif
     }
 
     if (!isError)
@@ -462,7 +442,7 @@ static UINT AppTask_CreateThread(TX_BYTE_POOL*              pool,
 
 static void AppTask_StackErrorHook(TX_THREAD* threadPtr)
 {
-    volatile const char* threadName = threadPtr->tx_thread_name;
+    const CHAR* threadName = threadPtr->tx_thread_name;
 
     /* Defensive: ensure the LED GPIO is configured even if init never ran. */
     (void)BSP_LED_Init(LED_RED);

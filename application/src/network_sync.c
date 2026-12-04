@@ -1,70 +1,85 @@
-// network_sync.c
+/*
+ * Copyright (c) 2026
+ * All rights reserved.
+ */
 
 #include "network_sync.h"
 
-#define NETWORK_SYNC_TIMEOUT (1000U)
-#define TCP_STACK_READY_BIT  (1 << 0)
-#define DHCP_READY_BIT       (1 << 1)
+#include "app_tasks.h"
 
-static EventGroupHandle_t xNetworkEvents = NULL;
-static StaticEventGroup_t xNetworkEventsBuff;
+/* ========================================================================== */
+/*                 Private Definitions and Macros                             */
+/* ========================================================================== */
+
+#define NETWORK_SYNC_TIMEOUT_MS (1000U)
+
+/* One bit per readiness condition. */
+#define NETWORK_SYNC_TCP_READY_BIT  (0x1UL)
+#define NETWORK_SYNC_DHCP_READY_BIT (0x2UL)
+
+/* ========================================================================== */
+/*                 Private Variable Declaration                               */
+/* ========================================================================== */
+
+/* ThreadX event-flags group. Statically allocated; created in NetworkSync_Init
+ * which runs in main() before tx_kernel_enter(). */
+static TX_EVENT_FLAGS_GROUP xNetworkEvents;
+
+/* ========================================================================== */
+/*                 Public Functions                                           */
+/* ========================================================================== */
 
 void NetworkSync_Init(void)
 {
-    xNetworkEvents = xEventGroupCreateStatic(&xNetworkEventsBuff);
+    (void)tx_event_flags_create(&xNetworkEvents, "Network Sync Events");
 }
 
 void NetworkSync_SignalTcpReady(void)
 {
-    xEventGroupSetBits(xNetworkEvents, TCP_STACK_READY_BIT);
+    (void)tx_event_flags_set(&xNetworkEvents, NETWORK_SYNC_TCP_READY_BIT,
+                             TX_OR);
 }
 
-BaseType_t NetworkSync_WaitForTcpReady(void)
+UINT NetworkSync_WaitForTcpReady(void)
 {
-    // Convert 1000ms to the appropriate number of system ticks
-    TickType_t xTicksToWait = TX_MS_TO_TICKS(NETWORK_SYNC_TIMEOUT);
+    ULONG actual_flags = 0UL;
+    UINT  status;
 
-    EventBits_t uxBits = xEventGroupWaitBits(
-        xNetworkEvents, TCP_STACK_READY_BIT,
-        pdFALSE,      // Don't clear bit so others can also see it
-        pdTRUE,       // Wait for all bits (only one bit requested here)
-        xTicksToWait  // 1 second timeout
-    );
+    /* Non-clearing wait: other consumers must also observe the bit. */
+    status = tx_event_flags_get(&xNetworkEvents, NETWORK_SYNC_TCP_READY_BIT,
+                                TX_AND, &actual_flags,
+                                TX_MS_TO_TICKS(NETWORK_SYNC_TIMEOUT_MS));
 
-    // Check if the TCP_STACK_READY_BIT is actually set in the returned bits
-    if ((uxBits & TCP_STACK_READY_BIT) != 0)
+    if ((TX_SUCCESS == status) &&
+        ((actual_flags & NETWORK_SYNC_TCP_READY_BIT) != 0UL))
     {
-        return pdTRUE;  // Success: TCP Stack is ready
+        return pdTRUE; /* TCP stack is ready */
     }
-    else
-    {
-        return pdFALSE;  // Timeout: TCP Stack did not become ready in 1s
-    }
+
+    return pdFALSE; /* Timeout: TCP stack did not become ready */
 }
 
 void NetworkSync_SignalDhcpReady(void)
 {
-    xEventGroupSetBits(xNetworkEvents, DHCP_READY_BIT);
+    (void)tx_event_flags_set(&xNetworkEvents, NETWORK_SYNC_DHCP_READY_BIT,
+                             TX_OR);
 }
 
-BaseType_t NetworkSync_WaitForDhcpReady(void)
+UINT NetworkSync_WaitForDhcpReady(void)
 {
-    TickType_t xTicksToWait = TX_MS_TO_TICKS(NETWORK_SYNC_TIMEOUT);
+    ULONG actual_flags = 0UL;
+    UINT  status;
 
-    EventBits_t uxBits = xEventGroupWaitBits(
-        xNetworkEvents, DHCP_READY_BIT,
-        pdFALSE,      // Don't clear bit so others can also see it
-        pdTRUE,       // Wait for all bits (only one bit requested here)
-        xTicksToWait  // 1 second timeout
-    );
+    /* Non-clearing wait: other consumers must also observe the bit. */
+    status = tx_event_flags_get(&xNetworkEvents, NETWORK_SYNC_DHCP_READY_BIT,
+                                TX_AND, &actual_flags,
+                                TX_MS_TO_TICKS(NETWORK_SYNC_TIMEOUT_MS));
 
-    // Check if the DHCP_READY_BIT is actually set in the returned bits
-    if ((uxBits & DHCP_READY_BIT) != 0)
+    if ((TX_SUCCESS == status) &&
+        ((actual_flags & NETWORK_SYNC_DHCP_READY_BIT) != 0UL))
     {
-        return pdTRUE;  // Success: DHCP is ready
+        return pdTRUE; /* DHCP has bound an address */
     }
-    else
-    {
-        return pdFALSE;  // Timeout: DHCP did not become ready in 1s
-    }
+
+    return pdFALSE; /* Timeout: DHCP did not bind in time */
 }

@@ -4,7 +4,6 @@
  */
 
 #include "app_tasks.h"
-#include "task.h"
 #include "tx_api.h"
 
 /* FOTA Thread */

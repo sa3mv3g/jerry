@@ -90,7 +90,6 @@ set(APP_INCLUDE_DIRECTORIES "")
 
 # Define the base path for your dependencies
 set(DEPS_PATH "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/")
-set(LWIP_DEPS_PATH "${DEPS_PATH}/lwip")
 
 # All cmake FetchContent_Declare's target should be of
 # /FCD_.*/ to make name unique.
@@ -156,12 +155,6 @@ message("fetching threadx")
 FetchContent_MakeAvailable(FCD_threadx_kernel)
 FetchContent_GetProperties(FCD_threadx_kernel SOURCE_DIR THREADX_SRC_DIR)
 
-# NetX Duo is fetched as a standalone library via FetchContent_MakeAvailable
-# above, which already creates the "netxduo" / "azrtos::netxduo" target
-# (it links against azrtos::threadx internally). It is NOT linked into
-# jerry_app yet — the existing lwIP-based networking is left untouched.
-# No add_subdirectory is needed here: FetchContent_MakeAvailable already
-# invoked it during population.
 message("fetching cmsis")
 FetchContent_MakeAvailable(FCD_cmsis_6)
 FetchContent_GetProperties(FCD_cmsis_6 SOURCE_DIR CMSIS_CORE_PATH)
@@ -253,7 +246,6 @@ endif()
 target_link_libraries(jerry_app
     PRIVATE
         "-Wl,--whole-archive"
-        lwip_stack
         stm32h563_bsp
         modbus_stack
         azrtos::threadx
