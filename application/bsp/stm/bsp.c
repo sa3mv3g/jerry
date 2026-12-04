@@ -728,8 +728,8 @@ bsp_error_t BSP_EEPROM_Read(uint32_t address, eeprom_data_t *pData)
     }
     else
     {
-        BaseType_t lockStatus = BSP_I2C_Controller_MutexLock();
-        if (lockStatus != pdTRUE)
+        UINT lockStatus = BSP_I2C_Controller_MutexLock();
+        if (lockStatus != TX_SUCCESS)
         {
             ret = BSP_BUSY;
         }
@@ -765,7 +765,7 @@ bsp_error_t BSP_EEPROM_Write(uint32_t address, eeprom_data_t *pData)
     }
     else
     {
-        if (BSP_I2C_Controller_MutexLock() != pdTRUE)
+        if (BSP_I2C_Controller_MutexLock() != TX_SUCCESS)
         {
             ret = BSP_BUSY;
         }

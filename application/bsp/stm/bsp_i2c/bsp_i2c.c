@@ -5,8 +5,6 @@
 
 #include "bsp.h"
 #include "main.h"
-#include "portmacrocommon.h"
-#include "semphr.h"
 #include "tx_api.h"
 
 /* ========================================================================== */
@@ -25,11 +23,9 @@
 /* ========================================================================== */
 /*                 Private Variable Declaration                               */
 /* ========================================================================== */
-static SemaphoreHandle_t      gI2C4Mutex = NULL;
-static StaticSemaphore_t      gI2C4MutexBuf;
+static TX_MUTEX               gI2C4Mutex;
 static BSP_I2C_Target_State_t gI2C4BusStatus;
-static SemaphoreHandle_t      xI2cTxSemaphore = NULL;
-static StaticSemaphore_t      xI2cTxSemaphoreBuffer;
+static TX_SEMAPHORE           xI2cTxSemaphore;
 
 /* ========================================================================== */
 /*                 Public Functions                                           */
@@ -37,15 +33,15 @@ static StaticSemaphore_t      xI2cTxSemaphoreBuffer;
 
 void BSP_I2C_Controller_MutexInit(void)
 {
-    gI2C4Mutex = xSemaphoreCreateMutexStatic(&gI2C4MutexBuf);
+    (void)tx_mutex_create(&gI2C4Mutex, "I2C4_CTRL", TX_INHERIT);
 }
 
-BaseType_t BSP_I2C_Controller_MutexLock(void)
+UINT BSP_I2C_Controller_MutexLock(void)
 {
-    return xSemaphoreTake(gI2C4Mutex, TX_MS_TO_TICKS(SEMPHR_TIMEOUT));
+    return tx_mutex_get(&gI2C4Mutex, TX_MS_TO_TICKS(SEMPHR_TIMEOUT));
 }
 
-void BSP_I2C_Controller_MutexUnlock(void) { xSemaphoreGive(gI2C4Mutex); }
+void BSP_I2C_Controller_MutexUnlock(void) { (void)tx_mutex_put(&gI2C4Mutex); }
 
 bsp_error_t BSP_I2C_Target_ParamsInit(BSP_I2C_Target_State_t *statePtr)
 {
@@ -134,7 +130,7 @@ bsp_error_t BSP_I2C_Init(void)
     GPIO_PinState sclState;
     GPIO_PinState sdaState;
 
-    xI2cTxSemaphore = xSemaphoreCreateBinaryStatic(&xI2cTxSemaphoreBuffer);
+    (void)tx_semaphore_create(&xI2cTxSemaphore, "I2C4_TX", 0U);
 
     BSP_I2C_Target_Init(&gI2C4BusStatus);
 
@@ -179,7 +175,8 @@ HAL_StatusTypeDef I2C_WriteData_Async(I2C_HandleTypeDef *hi2c,
 
     if (status == HAL_OK)
     {
-        if (xSemaphoreTake(xI2cTxSemaphore, TX_MS_TO_TICKS(100)) == pdTRUE)
+        if (tx_semaphore_get(&xI2cTxSemaphore, TX_MS_TO_TICKS(100)) ==
+            TX_SUCCESS)
         {
             status = HAL_OK;
         }
@@ -194,22 +191,16 @@ HAL_StatusTypeDef I2C_WriteData_Async(I2C_HandleTypeDef *hi2c,
 
 void HAL_I2C_MasterTxCpltCallback(I2C_HandleTypeDef *hi2c)
 {
-    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-
     if (hi2c->Instance == I2C4)
     {
-        xSemaphoreGiveFromISR(xI2cTxSemaphore, &xHigherPriorityTaskWoken);
-        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+        (void)tx_semaphore_put(&xI2cTxSemaphore);
     }
 }
 
 void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c)
 {
-    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-
     if (hi2c->Instance == I2C4)
     {
-        xSemaphoreGiveFromISR(xI2cTxSemaphore, &xHigherPriorityTaskWoken);
-        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+        (void)tx_semaphore_put(&xI2cTxSemaphore);
     }
 }

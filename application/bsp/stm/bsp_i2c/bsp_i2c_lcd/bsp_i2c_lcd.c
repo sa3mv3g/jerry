@@ -51,7 +51,7 @@ bsp_error_t BSP_I2C_LcdRead(uint8_t address, uint8_t *buff, uint16_t len,
     {
         ret = BSP_INVALID_ARG;
     }
-    else if (BSP_I2C_Controller_MutexLock() != pdTRUE)
+    else if (BSP_I2C_Controller_MutexLock() != TX_SUCCESS)
     {
         ret = BSP_BUSY;
     }
@@ -99,7 +99,7 @@ bsp_error_t BSP_I2C_LcdWrite(uint8_t address, uint8_t *buff, uint16_t len,
     {
         ret = BSP_INVALID_ARG;
     }
-    else if (BSP_I2C_Controller_MutexLock() != pdTRUE)
+    else if (BSP_I2C_Controller_MutexLock() != TX_SUCCESS)
     {
         ret = BSP_BUSY;
     }

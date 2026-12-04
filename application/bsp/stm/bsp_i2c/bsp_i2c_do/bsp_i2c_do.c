@@ -1,7 +1,6 @@
 #include "app_log.h"
 #include "bsp.h"
 #include "bsp_i2c.h"
-#include "semphr.h"
 #include "stm32h5xx_hal_i2c.h"
 #include "tx_api.h"
 
@@ -64,7 +63,7 @@ bsp_error_t BSP_I2CDO_Write(uint16_t value)
 {
     bsp_error_t ret = BSP_OK;
 
-    if (BSP_I2C_Controller_MutexLock() != pdTRUE)
+    if (BSP_I2C_Controller_MutexLock() != TX_SUCCESS)
     {
         LOG_ERR("[BSP_I2CDO_Write] Failed to acquire I2C4 mutex");
         ret = BSP_BUSY;
@@ -127,7 +126,7 @@ bsp_error_t BSP_I2CDO_Read(uint16_t *value)
     {
         ret = BSP_INVALID_ARG;
     }
-    else if (BSP_I2C_Controller_MutexLock() != pdTRUE)
+    else if (BSP_I2C_Controller_MutexLock() != TX_SUCCESS)
     {
         LOG_ERR("[BSP_I2CDO_Read] Failed to acquire I2C4 mutex");
         ret = BSP_BUSY;

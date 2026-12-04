@@ -19,6 +19,11 @@
 #if CMAKE_ENABLE_SNTP
 #include "nxd_sntp_client.h"
 #endif
+#if CMAKE_ENABLE_MDNS
+#include <stdio.h>
+
+#include "nxd_mdns.h"
+#endif
 
 /* ========================================================================== */
 /*                 Private Definitions and Macros                             */
@@ -32,6 +37,17 @@
 /* Seconds from 1900-01-01 (NTP epoch) to 1970-01-01 (Unix epoch). */
 #define NETWORK_NTP_UNIX_OFFSET (2208988800UL)
 
+#if CMAKE_ENABLE_MDNS
+/* mDNS responder sizing and service parameters (match the old lwIP setup). */
+#define NETWORK_MDNS_STACK_SIZE       (2048U)
+#define NETWORK_MDNS_LOCAL_CACHE_SIZE (1024U)
+#define NETWORK_MDNS_PEER_CACHE_SIZE  (1024U)
+#define NETWORK_MDNS_PRIORITY         (10U)
+#define NETWORK_MDNS_SERVICE_TYPE     "_modbus._tcp"
+#define NETWORK_MDNS_TTL              (120U)
+#define NETWORK_MDNS_PORT             (502U)
+#endif
+
 /* ========================================================================== */
 /*                 Private Variable Declaration                               */
 /* ========================================================================== */
@@ -44,6 +60,20 @@ extern NX_PACKET_POOL NetX_PacketPool0;
 #if CMAKE_ENABLE_SNTP
 /* SNTP client control block. Its thread stack is part of the struct. */
 static NX_SNTP_CLIENT NetworkSntpClient;
+#endif
+
+#if CMAKE_ENABLE_MDNS
+/* mDNS responder control block, stack and caches. Static, no heap. */
+static NX_MDNS NetworkMdns;
+static ULONG   NetworkMdnsStack[NETWORK_MDNS_STACK_SIZE / sizeof(ULONG)];
+static ULONG
+    NetworkMdnsLocalCache[NETWORK_MDNS_LOCAL_CACHE_SIZE / sizeof(ULONG)];
+static ULONG
+    NetworkMdnsPeerCache[NETWORK_MDNS_PEER_CACHE_SIZE / sizeof(ULONG)];
+static char NetworkMdnsHostname[32];
+static bool NetworkMdnsCreated = false;
+static bool NetworkMdnsRunning = false;
+static bool NetworkMdnsLinkUp  = false;
 #endif
 
 /* ========================================================================== */
@@ -136,6 +166,126 @@ static void NetworkSntp_Start(void)
 }
 #endif
 
+#if CMAKE_ENABLE_MDNS
+/**
+ * @brief Register the _modbus._tcp service on the local link.
+ *
+ * @return NX_MDNS_SUCCESS on success, otherwise the NetX mDNS error.
+ */
+static UINT NetworkMdns_Register(void)
+{
+    UINT status;
+
+    status = nx_mdns_enable(&NetworkMdns, 0U);
+    if (NX_MDNS_SUCCESS != status)
+    {
+        LOG_ERR("[Network] nx_mdns_enable failed (status %u)",
+                (unsigned int)status);
+        return status;
+    }
+
+    status = nx_mdns_service_add(
+        &NetworkMdns, (UCHAR*)NetworkMdnsHostname,
+        (UCHAR*)NETWORK_MDNS_SERVICE_TYPE, NX_NULL, NX_NULL,
+        NETWORK_MDNS_TTL, 0U, 0U, NETWORK_MDNS_PORT, NX_TRUE, 0U);
+    if (NX_MDNS_SUCCESS != status)
+    {
+        LOG_ERR("[Network] nx_mdns_service_add failed (status %u)",
+                (unsigned int)status);
+        (void)nx_mdns_disable(&NetworkMdns, 0U);
+        return status;
+    }
+
+    NetworkMdnsRunning = true;
+    LOG_INF("[Network] mDNS service registered: %s",
+            NetworkMdnsHostname);
+    return NX_MDNS_SUCCESS;
+}
+
+/**
+ * @brief Create the mDNS responder once and register the service.
+ *
+ * Non-blocking. Called after the IP address is valid.
+ */
+static void NetworkMdns_Start(void)
+{
+    UINT status;
+    int  written;
+
+    written = snprintf(NetworkMdnsHostname, sizeof(NetworkMdnsHostname),
+                       "jerry-dev-%u",
+                       (unsigned int)BSP_GetDeviceAddress());
+    if ((written < 0) || ((size_t)written >= sizeof(NetworkMdnsHostname)))
+    {
+        LOG_ERR("[Network] mDNS hostname build failed");
+        return;
+    }
+
+    status = nx_mdns_create(&NetworkMdns, &NetX_IpInstance, &NetX_PacketPool0,
+                            NETWORK_MDNS_PRIORITY, NetworkMdnsStack,
+                            sizeof(NetworkMdnsStack),
+                            (UCHAR*)NetworkMdnsHostname, NetworkMdnsLocalCache,
+                            sizeof(NetworkMdnsLocalCache), NetworkMdnsPeerCache,
+                            sizeof(NetworkMdnsPeerCache), NX_NULL);
+    if (NX_MDNS_SUCCESS != status)
+    {
+        LOG_ERR("[Network] nx_mdns_create failed (status %u)",
+                (unsigned int)status);
+        return;
+    }
+    NetworkMdnsCreated = true;
+    NetworkMdnsLinkUp  = true;
+
+    (void)NetworkMdns_Register();
+}
+
+/**
+ * @brief Remove the mDNS service and disable the responder on this interface.
+ */
+static void NetworkMdns_Stop(void)
+{
+    if (!NetworkMdnsRunning)
+    {
+        return;
+    }
+
+    (void)nx_mdns_service_delete(&NetworkMdns, (UCHAR*)NetworkMdnsHostname,
+                                 (UCHAR*)NETWORK_MDNS_SERVICE_TYPE, NX_NULL);
+    (void)nx_mdns_disable(&NetworkMdns, 0U);
+    NetworkMdnsRunning = false;
+    LOG_INF("[Network] mDNS service removed (link down)");
+}
+
+/**
+ * @brief Stop on link-down, re-register on link-up.
+ *
+ * Runs on each link-monitor tick. Acts only on link state changes.
+ */
+static void NetworkMdns_Update(void)
+{
+    ULONG actual_status = 0UL;
+    bool  link_up;
+
+    link_up = (NX_SUCCESS == nx_ip_status_check(&NetX_IpInstance,
+                                                NX_IP_LINK_ENABLED,
+                                                &actual_status, TX_NO_WAIT));
+    if (link_up == NetworkMdnsLinkUp)
+    {
+        return;
+    }
+    NetworkMdnsLinkUp = link_up;
+
+    if (!link_up)
+    {
+        NetworkMdns_Stop();
+    }
+    else if (NetworkMdnsCreated && !NetworkMdnsRunning)
+    {
+        (void)NetworkMdns_Register();
+    }
+}
+#endif
+
 /* ========================================================================== */
 /*                 Public Functions                                           */
 /* ========================================================================== */
@@ -194,6 +344,11 @@ void AppTask_NetworkThread(void* pvParameters)
     NetworkSntp_Start();
 #endif
 
+#if CMAKE_ENABLE_MDNS
+    /* Start mDNS now that the address is up. */
+    NetworkMdns_Start();
+#endif
+
     /* Update LCD only after the address is known. */
     /* The LCD takes a dotted-quad string; formatting is kept local. */
 
@@ -201,6 +356,9 @@ void AppTask_NetworkThread(void* pvParameters)
     for (;;)
     {
         HAL_IWDG_Refresh(&hiwdg);
+#if CMAKE_ENABLE_MDNS
+        NetworkMdns_Update();
+#endif
         tx_thread_sleep(TX_MS_TO_TICKS(NETWORK_LINK_CHECK_MS));
     }
 }

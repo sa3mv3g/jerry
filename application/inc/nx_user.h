@@ -48,4 +48,11 @@
 /* Accept the server time at startup even if the offset exceeds the limit. */
 #define NX_SNTP_CLIENT_IGNORE_MAX_ADJUST_STARTUP NX_TRUE
 
+/* ========================================================================== */
+/*                 mDNS responder                                             */
+/* ========================================================================== */
+
+/* Responder only. The mDNS client is not used. */
+#define NX_MDNS_DISABLE_CLIENT
+
 #endif /* NX_USER_H */

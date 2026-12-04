@@ -9,7 +9,6 @@
 #define BSP_I2C_H
 
 #include "bsp.h"
-#include "semphr.h"
 #include "tx_api.h"
 
 /* ========================================================================== */
@@ -55,7 +54,7 @@ uint32_t BSP_I2C_GetBusStatus();
  */
 
 /**
- * @brief Initializes the static FreeRTOS mutex for the I2C Controller.
+ * @brief Initializes the static ThreadX mutex for the I2C Controller.
  * @note This must be called during system initialization before the
  * scheduler starts.
  */
@@ -64,8 +63,9 @@ void BSP_I2C_Controller_MutexInit(void);
 /**
  * @brief Acquires the I2C Controller mutex.
  * @details Blocks the calling task until the shared I2C bus is available.
+ * @return TX_SUCCESS if the mutex was acquired, ThreadX error code otherwise.
  */
-BaseType_t BSP_I2C_Controller_MutexLock(void);
+UINT BSP_I2C_Controller_MutexLock(void);
 
 /**
  * @brief Releases the I2C Controller mutex.
