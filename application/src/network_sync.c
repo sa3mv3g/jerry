@@ -22,7 +22,7 @@ void NetworkSync_SignalTcpReady(void)
 BaseType_t NetworkSync_WaitForTcpReady(void)
 {
     // Convert 1000ms to the appropriate number of system ticks
-    TickType_t xTicksToWait = pdMS_TO_TICKS(NETWORK_SYNC_TIMEOUT);
+    TickType_t xTicksToWait = TX_MS_TO_TICKS(NETWORK_SYNC_TIMEOUT);
 
     EventBits_t uxBits = xEventGroupWaitBits(
         xNetworkEvents, TCP_STACK_READY_BIT,
@@ -49,7 +49,7 @@ void NetworkSync_SignalDhcpReady(void)
 
 BaseType_t NetworkSync_WaitForDhcpReady(void)
 {
-    TickType_t xTicksToWait = pdMS_TO_TICKS(NETWORK_SYNC_TIMEOUT);
+    TickType_t xTicksToWait = TX_MS_TO_TICKS(NETWORK_SYNC_TIMEOUT);
 
     EventBits_t uxBits = xEventGroupWaitBits(
         xNetworkEvents, DHCP_READY_BIT,

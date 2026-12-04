@@ -126,7 +126,7 @@ u32_t sys_arch_sem_wait(sys_sem_t *sem, u32_t timeout)
     }
     else
     {
-        timeoutTicks = pdMS_TO_TICKS(timeout);
+        timeoutTicks = TX_MS_TO_TICKS(timeout);
         /* Ensure that if a non-zero timeout was requested, timeoutTicks is at
          * least 1 tick */
         if (timeoutTicks == 0)
@@ -268,7 +268,7 @@ u32_t sys_arch_mbox_fetch(sys_mbox_t *mbox, void **msg, u32_t timeout)
     }
     else
     {
-        if (xQueueReceive(*mbox, msg, pdMS_TO_TICKS(timeout)) == pdTRUE)
+        if (xQueueReceive(*mbox, msg, TX_MS_TO_TICKS(timeout)) == pdTRUE)
         {
             endTick      = xTaskGetTickCount();
             elapsedTicks = endTick - startTick;

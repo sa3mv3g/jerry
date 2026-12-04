@@ -105,7 +105,7 @@ static uint32_t modbus_deregister_index(int32_t index);
  * Public Functions
  * ========================================================================== */
 
-void vModbusTask(void *pvParameters)
+void AppTask_ModbusThread(void *pvParameters)
 {
     (void)pvParameters;
 
@@ -305,7 +305,7 @@ void vModbusTask(void *pvParameters)
     /* Should not reach here */
     for (;;)
     {
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        tx_thread_sleep(TX_MS_TO_TICKS(1000));
     }
 }
 
@@ -352,7 +352,7 @@ static void modbus_tcp_server_thread(void *arg)
         {
             LOG_ERR(
                 "[Modbus] Failed to create listen connection. Retrying in 5s.");
-            vTaskDelay(pdMS_TO_TICKS(5000));
+            tx_thread_sleep(TX_MS_TO_TICKS(5000));
             continue;
         }
 
@@ -362,7 +362,7 @@ static void modbus_tcp_server_thread(void *arg)
             LOG_ERR("[Modbus] Failed to bind to port %u: %d. Retrying in 5s.",
                     MODBUS_TCP_PORT, err);
             netconn_delete(listen_conn);
-            vTaskDelay(pdMS_TO_TICKS(5000));
+            tx_thread_sleep(TX_MS_TO_TICKS(5000));
             continue;
         }
 
@@ -371,7 +371,7 @@ static void modbus_tcp_server_thread(void *arg)
         {
             LOG_ERR("[Modbus] Failed to listen: %d. Retrying in 5s.", err);
             netconn_delete(listen_conn);
-            vTaskDelay(pdMS_TO_TICKS(5000));
+            tx_thread_sleep(TX_MS_TO_TICKS(5000));
             continue;
         }
 

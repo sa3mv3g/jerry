@@ -576,7 +576,7 @@ void adc_processing_task(void *pvParameters)
         }
 
         /* Yield to other tasks - check every 1ms */
-        vTaskDelay(pdMS_TO_TICKS(1));
+        tx_thread_sleep(TX_MS_TO_TICKS(1));
     }
 }
 ```
@@ -1018,7 +1018,7 @@ bsp_error_t adc_get_filtered_value(uint8_t channel, float32_t *value)
     uint32_t timeout = 200; // 200ms timeout
     while (g_sampling_active && timeout > 0)
     {
-        vTaskDelay(pdMS_TO_TICKS(1));
+        tx_thread_sleep(TX_MS_TO_TICKS(1));
         timeout--;
     }
 

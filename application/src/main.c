@@ -99,12 +99,12 @@ TX_THREAD            AppTask_TcpEchoThreadTCB;
 TX_THREAD            AppTask_LcdManThreadTCB;
 
 static const AppTask_ThreadDef_t kAppThreadDefs[] = {
-    {&AppTask_LogThreadTCB, "Log", vLoggingTask},
-    {&AppTask_ModbusThreadTCB, "Modbus", vModbusTask},
-    {&AppTask_FotaThreadTCB, "Fota", vFotaTask},
-    {&AppTask_MonitorThreadTCB, "Monitor", vMonitorTask},
-    {&AppTask_TcpEchoThreadTCB, "TcpEcho", vTcpEchoTask},
-    {&AppTask_LcdManThreadTCB, "LCDMan", vLcdManageTask},
+    {&AppTask_LogThreadTCB, "Log", AppTask_LogThread},
+    {&AppTask_ModbusThreadTCB, "Modbus", AppTask_ModbusThread},
+    {&AppTask_FotaThreadTCB, "Fota", AppTask_FotaThread},
+    {&AppTask_MonitorThreadTCB, "Monitor", AppTask_MonitorThread},
+    {&AppTask_TcpEchoThreadTCB, "TcpEcho", AppTask_TcpEchoThread},
+    {&AppTask_LcdManThreadTCB, "LCDMan", AppTask_LcdManThread},
 };
 
 /* ========================================================================== */

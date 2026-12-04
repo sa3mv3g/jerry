@@ -11,6 +11,8 @@
 #define STR(x)  #x
 #define XSTR(x) STR(x)
 
+#define TX_MS_TO_TICKS(ms) (((ms) * TX_TIMER_TICKS_PER_SECOND) / 1000U)
+
 #define APPTASK_LOGGING_TASK_EVENT_ID   (0U)
 #define APPTASK_MODBUS_TASK_EVENT_ID    (1U)
 #define APPTASK_FOTA_TASK_EVENT_ID      (2U)
@@ -43,11 +45,11 @@ extern TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
 extern UCHAR                AppTask_MemoryPool[APPTASK_BYTE_POOL_SIZE];
 
 /* Task Function Prototypes */
-void vLoggingTask(void* pvParameters);
-void vModbusTask(void* pvParameters);
-void vFotaTask(void* pvParameters);
-void vMonitorTask(void* pvParameters);
-void vTcpEchoTask(void* pvParameters);
-void vLcdManageTask(void* pvParameters);
+void AppTask_LogThread(void* pvParameters);
+void AppTask_ModbusThread(void* pvParameters);
+void AppTask_FotaThread(void* pvParameters);
+void AppTask_MonitorThread(void* pvParameters);
+void AppTask_TcpEchoThread(void* pvParameters);
+void AppTask_LcdManThread(void* pvParameters);
 
 #endif /* APP_TASKS_H */

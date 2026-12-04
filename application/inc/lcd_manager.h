@@ -19,7 +19,7 @@
  *   Row 2: "<git_hash>"              (e.g. "9e1c7e83" or "9e1c7e83+")
  * @endcode
  *
- * Intended to be called once from vLcdManageTask() immediately after the LCD
+ * Intended to be called once from AppTask_LcdManThread() immediately after the LCD
  * is successfully initialised, before the sync event group barrier.
  *
  * @param version_major  Application version major number.

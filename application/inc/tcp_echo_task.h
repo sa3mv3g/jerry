@@ -11,6 +11,6 @@
 #define LWIP_STATUS_UP   (0U)
 #define LWIP_STATUS_INIT (1U)
 
-void vTcpEchoTask(void *pvParameters);
+void AppTask_TcpEchoThread(void *pvParameters);
 
 #endif /* TCP_ECHO_TASK_H */

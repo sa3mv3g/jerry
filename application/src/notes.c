@@ -6,7 +6,7 @@ uint32_t update_counter = 0U;
 for (;;)
 {
     /* Main loop: 500 ms interval */
-    vTaskDelay(pdMS_TO_TICKS(500));
+    tx_thread_sleep(TX_MS_TO_TICKS(500));
 
     /* Digital inputs: every loop (500 ms) */
     for (uint8_t digitalInputChannelIndex = BSP_GPIODI_INDEX_0;

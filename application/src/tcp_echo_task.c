@@ -52,7 +52,7 @@ static StaticSemaphore_t gEthernetLinkUpSemBuff;
 /* ========================================================================== */
 /*                 Public Functions                                           */
 /* ========================================================================== */
-void vTcpEchoTask(void *pvParameters)
+void AppTask_TcpEchoThread(void *pvParameters)
 {
     ip4_addr_t ipaddr;
     ip4_addr_t netmask;
@@ -206,7 +206,7 @@ static void vEthernetTask(void *pvParameters)
                     (unsigned int)ethernetif_get_rx_int_count());
         }
 
-        vTaskDelay(pdMS_TO_TICKS(500));
+        tx_thread_sleep(TX_MS_TO_TICKS(500));
     }
 }
 

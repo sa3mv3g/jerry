@@ -58,7 +58,7 @@ extern "C"
         }                          \
     } while (0)
 
-#define sys_msleep(ms) vTaskDelay(pdMS_TO_TICKS(ms))
+#define sys_msleep(ms) tx_thread_sleep(TX_MS_TO_TICKS(ms))
 
 #ifdef __cplusplus
 }

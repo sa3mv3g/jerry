@@ -42,7 +42,7 @@ void BSP_I2C_Controller_MutexInit(void)
 
 BaseType_t BSP_I2C_Controller_MutexLock(void)
 {
-    return xSemaphoreTake(gI2C4Mutex, pdMS_TO_TICKS(SEMPHR_TIMEOUT));
+    return xSemaphoreTake(gI2C4Mutex, TX_MS_TO_TICKS(SEMPHR_TIMEOUT));
 }
 
 void BSP_I2C_Controller_MutexUnlock(void) { xSemaphoreGive(gI2C4Mutex); }
@@ -179,7 +179,7 @@ HAL_StatusTypeDef I2C_WriteData_Async(I2C_HandleTypeDef *hi2c,
 
     if (status == HAL_OK)
     {
-        if (xSemaphoreTake(xI2cTxSemaphore, pdMS_TO_TICKS(100)) == pdTRUE)
+        if (xSemaphoreTake(xI2cTxSemaphore, TX_MS_TO_TICKS(100)) == pdTRUE)
         {
             status = HAL_OK;
         }

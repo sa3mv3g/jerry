@@ -42,7 +42,8 @@ extern IWDG_HandleTypeDef hiwdg;
 /* ========================================================================== */
 /*                 Public Functions                                           */
 /* ========================================================================== */
-void vLoggingTask(void *pvParameters)
+
+void AppTask_LogThread(void *pvParameters)
 {
     (void)pvParameters;
 
@@ -89,7 +90,7 @@ void vLoggingTask(void *pvParameters)
 #else
     for (;;)
     {
-        vTaskDelay(portMAX_DELAY);
+        tx_thread_sleep(portMAX_DELAY);
     }
 #endif
 }

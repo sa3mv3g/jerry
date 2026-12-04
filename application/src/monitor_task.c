@@ -213,8 +213,8 @@ static void update_time_and_ao(void)
             (unsigned int)pwm_1_duty);
 }
 
-/* Stack Monitor Task */
-void vMonitorTask(void* pvParameters)
+/* Stack Monitor Thread */
+void AppTask_MonitorThread(void* pvParameters)
 {
     (void)pvParameters;
 
@@ -267,6 +267,6 @@ void vMonitorTask(void* pvParameters)
             print_task_stack_usage();
         }
 
-        vTaskDelay(pdMS_TO_TICKS(MONITOR_INTERVAL_MS));
+        tx_thread_sleep(TX_MS_TO_TICKS(MONITOR_INTERVAL_MS));
     }
 }

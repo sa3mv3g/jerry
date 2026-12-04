@@ -188,7 +188,7 @@ static void update_row_3(void)
     lcdManager_MarkRowDirty(3U);
 }
 
-void vLcdManageTask(void* pvParameters)
+void AppTask_LcdManThread(void* pvParameters)
 {
     (void)pvParameters;
     LcdI2cError err;
@@ -423,7 +423,7 @@ void LcdManager_ShowVersionSplash(uint16_t version_major,
     }
 
     /* Hold the splash screen for the requested duration */
-    vTaskDelay(pdMS_TO_TICKS(display_ms));
+    tx_thread_sleep(TX_MS_TO_TICKS(display_ms));
 
     /* Clear the display so normal operation can begin */
     LcdI2c_Clear(&lcd_handle);

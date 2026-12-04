@@ -363,7 +363,7 @@ void ethernet_link_thread(void *argument)
     for (;;)
     {
         ethernetif_check_link(netif);
-        vTaskDelay(pdMS_TO_TICKS(100));
+        tx_thread_sleep(TX_MS_TO_TICKS(100));
     }
 }
 
@@ -672,7 +672,7 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
         {
             retries++;
             if (xSemaphoreTake(TxPktSemaphore,
-                               pdMS_TO_TICKS(ETHIF_TX_TIMEOUT)) != pdTRUE)
+                               TX_MS_TO_TICKS(ETHIF_TX_TIMEOUT)) != pdTRUE)
             {
                 ETH_DEBUG("TX semaphore timeout (retry %lu)", retries);
             }
@@ -722,7 +722,7 @@ static void ethernetif_input_task(void *argument)
 
     for (;;)
     {
-        if (xSemaphoreTake(RxPktSemaphore, pdMS_TO_TICKS(5000)) == pdTRUE)
+        if (xSemaphoreTake(RxPktSemaphore, TX_MS_TO_TICKS(5000)) == pdTRUE)
         {
             SemTakeCount++;
             do
