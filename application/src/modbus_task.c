@@ -103,12 +103,12 @@ static char s_modbus_unit_id_string[APP_MODBUSID_STR_MAX_SZ_BYTES];
  * Private Function Prototypes
  * ========================================================================== */
 
-static void           modbus_tcp_server_thread(void *arg);
-static void           modbus_handle_connection(NX_TCP_SOCKET *socket_ptr);
-static UINT           modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
-                                               uint16_t      *total_len_ptr);
-static UINT           modbus_send_response(NX_TCP_SOCKET *socket_ptr,
-                                           const uint8_t *data, uint16_t len);
+static void modbus_tcp_server_thread(void *arg);
+static void modbus_handle_connection(NX_TCP_SOCKET *socket_ptr);
+static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
+                                     uint16_t      *total_len_ptr);
+static UINT modbus_send_response(NX_TCP_SOCKET *socket_ptr, const uint8_t *data,
+                                 uint16_t len);
 static modbus_error_t modbus_process_request(const uint8_t *request,
                                              uint16_t       request_len,
                                              uint8_t       *response,
@@ -129,7 +129,7 @@ void AppTask_ModbusThread(void *pvParameters)
     uint8_t                           dev_addr;
     uint16_t                          initDigitalOutputCoilsValues;
     jerry_device_holding_registers_t *hrRegs;
-    UINT                              isTcpReady;
+    bool                              isTcpReady;
     bsp_error_t                       err;
 
     LOG_INF("[Modbus] Task Started");
@@ -307,7 +307,7 @@ void AppTask_ModbusThread(void *pvParameters)
     {
         isTcpReady = NetworkSync_WaitForTcpReady();
         HAL_IWDG_Refresh(&hiwdg);
-    } while (isTcpReady == pdFALSE);
+    } while (!isTcpReady);
 
     /* Start the Modbus TCP server */
     modbus_tcp_server_thread(NULL);
@@ -357,18 +357,19 @@ static void modbus_tcp_server_thread(void *arg)
     /* The socket object is created once and reused for every connection. */
     while (!s_socket_created)
     {
-        status = nx_tcp_socket_create(
-            &NetX_IpInstance, &s_modbus_socket, "Modbus TCP Socket",
-            NX_IP_NORMAL, NX_FRAGMENT_OKAY, NX_IP_TIME_TO_LIVE,
-            MODBUS_TCP_WINDOW_SIZE, NX_NULL, NX_NULL);
+        status = nx_tcp_socket_create(&NetX_IpInstance, &s_modbus_socket,
+                                      "Modbus TCP Socket", NX_IP_NORMAL,
+                                      NX_FRAGMENT_OKAY, NX_IP_TIME_TO_LIVE,
+                                      MODBUS_TCP_WINDOW_SIZE, NX_NULL, NX_NULL);
         if (NX_SUCCESS == status)
         {
             s_socket_created = true;
         }
         else
         {
-            LOG_ERR("[Modbus] nx_tcp_socket_create failed (%u). Retrying in 5s.",
-                    (unsigned int)status);
+            LOG_ERR(
+                "[Modbus] nx_tcp_socket_create failed (%u). Retrying in 5s.",
+                (unsigned int)status);
             tx_thread_sleep(TX_MS_TO_TICKS(MODBUS_LISTEN_RETRY_MS));
         }
     }
@@ -391,7 +392,8 @@ static void modbus_tcp_server_thread(void *arg)
                 continue;
             }
             s_is_listening = true;
-            LOG_INF("[Modbus] TCP Server listening on port %u", MODBUS_TCP_PORT);
+            LOG_INF("[Modbus] TCP Server listening on port %u",
+                    MODBUS_TCP_PORT);
         }
 
         status = nx_tcp_server_socket_accept(
@@ -407,13 +409,12 @@ static void modbus_tcp_server_thread(void *arg)
 
             /* Graceful close; the peer may already have closed, so the
              * return value is intentionally ignored. */
-            (void)nx_tcp_socket_disconnect(&s_modbus_socket,
-                                           TX_MS_TO_TICKS(MODBUS_CLOSE_TIMEOUT_MS));
+            (void)nx_tcp_socket_disconnect(
+                &s_modbus_socket, TX_MS_TO_TICKS(MODBUS_CLOSE_TIMEOUT_MS));
             (void)nx_tcp_server_socket_unaccept(&s_modbus_socket);
 
-            status = nx_tcp_server_socket_relisten(&NetX_IpInstance,
-                                                   MODBUS_TCP_PORT,
-                                                   &s_modbus_socket);
+            status = nx_tcp_server_socket_relisten(
+                &NetX_IpInstance, MODBUS_TCP_PORT, &s_modbus_socket);
             if (NX_SUCCESS != status)
             {
                 LOG_ERR("[Modbus] Relisten failed (%u). Re-arming listener.",
@@ -555,8 +556,7 @@ static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
     while (*total_len_ptr >= 6U)
     {
         uint16_t expected_len =
-            (uint16_t)((uint16_t)((s_rx_buffer[4] << 8) | s_rx_buffer[5]) +
-                       6U);
+            (uint16_t)((uint16_t)((s_rx_buffer[4] << 8) | s_rx_buffer[5]) + 6U);
 
         if (expected_len > sizeof(s_rx_buffer))
         {
@@ -580,7 +580,8 @@ static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
 
         if ((MODBUS_OK == modbus_err) && (response_len > 0U))
         {
-            status = modbus_send_response(socket_ptr, s_tx_buffer, response_len);
+            status =
+                modbus_send_response(socket_ptr, s_tx_buffer, response_len);
             if (NX_SUCCESS != status)
             {
                 LOG_ERR("[Modbus]: Send error: %u", (unsigned int)status);
@@ -619,8 +620,8 @@ static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
  * here. The only release is on the append failure path, where the packet has
  * not yet been handed to NetX.
  */
-static UINT modbus_send_response(NX_TCP_SOCKET *socket_ptr,
-                                 const uint8_t *data, uint16_t len)
+static UINT modbus_send_response(NX_TCP_SOCKET *socket_ptr, const uint8_t *data,
+                                 uint16_t len)
 {
     NX_PACKET *packet_ptr = NULL;
     UINT       status;

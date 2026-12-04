@@ -15,12 +15,12 @@
 #include "ip_specs.h"
 #include "jerry_device_registers.h"
 #include "lcd_manager.h"
-#include "register_lock.h"
-#include "rtc_manager.h"
 #include "network_sync.h"
 #include "nx_api.h"
 #include "nx_stm32_eth_driver.h"
 #include "nxd_dhcp_client.h"
+#include "register_lock.h"
+#include "rtc_manager.h"
 #include "tx_api.h"
 #ifdef CMAKE_ENABLE_I2C_DEVICE_SCAN
 #include "i2c_scanner.h"
@@ -42,9 +42,9 @@
  *                    dependent, so it is not hardcoded here)
  *   packet count   = 9
  *   pool size      = 9 * (1536 + sizeof(NX_PACKET)) bytes
- *                    The _Static_assert below enforces <= 16384 B at build time.
- *   byte pool      = none. nx_stm32_eth_driver.c never calls tx_byte_allocate,
- *                    so no NetX byte pool is created in this increment.
+ *                    The _Static_assert below enforces <= 16384 B at build
+ * time. byte pool      = none. nx_stm32_eth_driver.c never calls
+ * tx_byte_allocate, so no NetX byte pool is created in this increment.
  */
 #define NX_APP_PACKET_PAYLOAD_SIZE (1536U)
 #define NX_APP_PACKET_COUNT        (9U)
@@ -122,12 +122,12 @@ TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
 UCHAR                AppTask_MemoryPool[APPTASK_BYTE_POOL_SIZE];
 /* Packet pool control block and its backing memory. 32-byte aligned to match
  * the ETH DMA / cache-maintenance granularity used by nx_stm32_eth_driver.h. */
-NX_PACKET_POOL       NetX_PacketPool0;
-UCHAR                NetX_PacketPoolMemory[NX_APP_PACKET_POOL_SIZE]
+NX_PACKET_POOL NetX_PacketPool0;
+UCHAR          NetX_PacketPoolMemory[NX_APP_PACKET_POOL_SIZE]
     __attribute__((aligned(32)));
 /* NetX IP instance, its ThreadX-managed helper thread stack, and its ARP
  * cache memory. Stacks and caches are ULONG arrays for word alignment. */
-NX_IP NetX_IpInstance;
+NX_IP        NetX_IpInstance;
 static ULONG NetX_IpThreadStack[NX_APP_IP_THREAD_STACK_SIZE / sizeof(ULONG)];
 static ULONG NetX_ArpCacheMemory[NX_APP_ARP_CACHE_SIZE / sizeof(ULONG)];
 #if CMAKE_ENABLE_DHCP
@@ -135,14 +135,14 @@ static ULONG NetX_ArpCacheMemory[NX_APP_ARP_CACHE_SIZE / sizeof(ULONG)];
  * (NX_DHCP_THREAD_STACK_SIZE), so no extra memory is allocated here. */
 static NX_DHCP NetX_DhcpClient;
 #endif
-TX_BYTE_POOL         AppTask_ThreadBytePool0;
-TX_THREAD            AppTask_MainThreadTCB;
-TX_THREAD            AppTask_LogThreadTCB;
-TX_THREAD            AppTask_ModbusThreadTCB;
-TX_THREAD            AppTask_FotaThreadTCB;
-TX_THREAD            AppTask_MonitorThreadTCB;
-TX_THREAD            AppTask_NetworkThreadTCB;
-TX_THREAD            AppTask_LcdManThreadTCB;
+TX_BYTE_POOL AppTask_ThreadBytePool0;
+TX_THREAD    AppTask_MainThreadTCB;
+TX_THREAD    AppTask_LogThreadTCB;
+TX_THREAD    AppTask_ModbusThreadTCB;
+TX_THREAD    AppTask_FotaThreadTCB;
+TX_THREAD    AppTask_MonitorThreadTCB;
+TX_THREAD    AppTask_NetworkThreadTCB;
+TX_THREAD    AppTask_LcdManThreadTCB;
 
 static const AppTask_ThreadDef_t kAppThreadDefs[] = {
     {&AppTask_LogThreadTCB, "Log", AppTask_LogThread},
@@ -157,7 +157,7 @@ static const AppTask_ThreadDef_t kAppThreadDefs[] = {
 /*                 Public Functions                                           */
 /* ========================================================================== */
 
-void          configureTimerForRunTimeStats(void) { /* no config need */ }
+void configureTimerForRunTimeStats(void) { /* no config need */ }
 
 unsigned long getRunTimeCounterValue(void) { return HAL_GetTick(); }
 
@@ -209,12 +209,12 @@ void tx_application_define(void* first_unused_memory)
         ULONG initial_netmask = IP_ADDRESS(0, 0, 0, 0);
 #else
         /* Static IP: base address + per-device DEVADDR (0-15). */
-        uint8_t dev_addr        = BSP_GetDeviceAddress();
-        ULONG   initial_address = IP_ADDRESS(STATIC_IP_ADDR0, STATIC_IP_ADDR1,
-                                             STATIC_IP_ADDR2,
-                                             (STATIC_IP_ADDR3_BASE + dev_addr));
-        ULONG   initial_netmask = IP_ADDRESS(STATIC_NETMASK0, STATIC_NETMASK1,
-                                             STATIC_NETMASK2, STATIC_NETMASK3);
+        uint8_t dev_addr = BSP_GetDeviceAddress();
+        ULONG   initial_address =
+            IP_ADDRESS(STATIC_IP_ADDR0, STATIC_IP_ADDR1, STATIC_IP_ADDR2,
+                       (STATIC_IP_ADDR3_BASE + dev_addr));
+        ULONG initial_netmask = IP_ADDRESS(STATIC_NETMASK0, STATIC_NETMASK1,
+                                           STATIC_NETMASK2, STATIC_NETMASK3);
 #endif
 
         netxApiStatus = nx_ip_create(
@@ -250,7 +250,7 @@ void tx_application_define(void* first_unused_memory)
         {
             netxApiStatus = nx_arp_enable(&NetX_IpInstance, NetX_ArpCacheMemory,
                                           (ULONG)NX_APP_ARP_CACHE_SIZE);
-            isError = (NX_SUCCESS != netxApiStatus);
+            isError       = (NX_SUCCESS != netxApiStatus);
             if (isError)
             {
                 LOG_ERR("[Main] nx_arp_enable failed (status %u)",
@@ -261,7 +261,7 @@ void tx_application_define(void* first_unused_memory)
         if (!isError)
         {
             netxApiStatus = nx_icmp_enable(&NetX_IpInstance);
-            isError = (NX_SUCCESS != netxApiStatus);
+            isError       = (NX_SUCCESS != netxApiStatus);
             if (isError)
             {
                 LOG_ERR("[Main] nx_icmp_enable failed (status %u)",

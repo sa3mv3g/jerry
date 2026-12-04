@@ -22,8 +22,8 @@ static inline bsp_error_t BSP_I2C_MapStatus(HAL_StatusTypeDef status);
 /*                 Private Variable Declaration                               */
 /* ========================================================================== */
 extern I2C_HandleTypeDef      hi2c4;
-static BSP_I2C_Target_State_t gPCF8574ConnState;
-static BSP_I2C_Target_State_t gPCF8574AConnState;
+static BSP_I2C_Target_State_t BSP_I2C_Pcf8574ConnState;
+static BSP_I2C_Target_State_t BSP_I2C_Pcf8574AConnState;
 
 /* ========================================================================== */
 /*                 Public Functions                                           */
@@ -33,27 +33,27 @@ bsp_error_t BSP_I2CDO_init(void)
 {
     bsp_error_t ret = BSP_OK;
 
-    BSP_I2C_Target_Init(&gPCF8574ConnState);
-    BSP_I2C_Target_Init(&gPCF8574AConnState);
+    BSP_I2C_Target_Init(&BSP_I2C_Pcf8574ConnState);
+    BSP_I2C_Target_Init(&BSP_I2C_Pcf8574AConnState);
 
     if (HAL_I2C_IsDeviceReady(&hi2c4, BSP_I2CDO_PCF8574_ADDR, RETRY_COUNTS,
                               BSP_I2CDO_TIMEOUT) == HAL_OK)
     {
-        BSP_I2C_Target_Connect(&gPCF8574ConnState);
+        BSP_I2C_Target_Connect(&BSP_I2C_Pcf8574ConnState);
 
         if (HAL_I2C_IsDeviceReady(&hi2c4, BSP_I2CDO_PCF8574A_ADDR, RETRY_COUNTS,
                                   BSP_I2CDO_TIMEOUT) == HAL_OK)
         {
-            BSP_I2C_Target_Connect(&gPCF8574AConnState);
+            BSP_I2C_Target_Connect(&BSP_I2C_Pcf8574AConnState);
         }
         else
         {
-            BSP_I2C_Target_Disconnect(&gPCF8574AConnState);
+            BSP_I2C_Target_Disconnect(&BSP_I2C_Pcf8574AConnState);
         }
     }
     else
     {
-        BSP_I2C_Target_Disconnect(&gPCF8574ConnState);
+        BSP_I2C_Target_Disconnect(&BSP_I2C_Pcf8574ConnState);
     }
 
     return ret;
@@ -74,8 +74,8 @@ bsp_error_t BSP_I2CDO_Write(uint16_t value)
         uint32_t pcfaState;
 
         /* check if devices are connected */
-        BSP_I2C_Target_GetState(&gPCF8574ConnState, &pcfState);
-        BSP_I2C_Target_GetState(&gPCF8574AConnState, &pcfaState);
+        BSP_I2C_Target_GetState(&BSP_I2C_Pcf8574ConnState, &pcfState);
+        BSP_I2C_Target_GetState(&BSP_I2C_Pcf8574AConnState, &pcfaState);
 
         if ((BSP_I2C_TARGET_STATE_CONN == pcfState) &&
             (BSP_I2C_TARGET_STATE_CONN == pcfaState))
@@ -99,12 +99,12 @@ bsp_error_t BSP_I2CDO_Write(uint16_t value)
                 ret    = BSP_I2C_MapStatus(status);
                 if (ret != BSP_OK)
                 {
-                    BSP_I2C_Target_Disconnect(&gPCF8574AConnState);
+                    BSP_I2C_Target_Disconnect(&BSP_I2C_Pcf8574AConnState);
                 }
             }
             else
             {
-                BSP_I2C_Target_Disconnect(&gPCF8574ConnState);
+                BSP_I2C_Target_Disconnect(&BSP_I2C_Pcf8574ConnState);
             }
         }
         else
@@ -136,8 +136,8 @@ bsp_error_t BSP_I2CDO_Read(uint16_t *value)
         uint32_t pcfState  = 0;
         uint32_t pcfaState = 0;
 
-        BSP_I2C_Target_GetState(&gPCF8574ConnState, &pcfState);
-        BSP_I2C_Target_GetState(&gPCF8574AConnState, &pcfaState);
+        BSP_I2C_Target_GetState(&BSP_I2C_Pcf8574ConnState, &pcfState);
+        BSP_I2C_Target_GetState(&BSP_I2C_Pcf8574AConnState, &pcfaState);
 
         if ((BSP_I2C_TARGET_STATE_CONN == pcfState) &&
             (BSP_I2C_TARGET_STATE_CONN == pcfaState))
@@ -150,7 +150,7 @@ bsp_error_t BSP_I2CDO_Read(uint16_t *value)
 
             if (ret != BSP_OK)
             {
-                BSP_I2C_Target_Disconnect(&gPCF8574ConnState);
+                BSP_I2C_Target_Disconnect(&BSP_I2C_Pcf8574ConnState);
             }
             else
             {
@@ -162,7 +162,7 @@ bsp_error_t BSP_I2CDO_Read(uint16_t *value)
 
                 if (ret != BSP_OK)
                 {
-                    BSP_I2C_Target_Disconnect(&gPCF8574AConnState);
+                    BSP_I2C_Target_Disconnect(&BSP_I2C_Pcf8574AConnState);
                 }
                 else
                 {

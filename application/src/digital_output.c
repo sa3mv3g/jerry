@@ -27,7 +27,7 @@
  * I2C digital output expanders. It serves as a cache to avoid redundant
  * I2C reads and to track changes for LCD updates.
  */
-static uint16_t g_shadow = 0x0000U;
+static uint16_t DigitalOutput_Shadow = 0x0000U;
 
 /* ==========================================================================
  * Public Function Implementations
@@ -42,7 +42,8 @@ bsp_error_t DigitalOutput_Init(void)
 
     if (BSP_OK == err)
     {
-        g_shadow = 0x0000U; /* Initialize shadow register to match hardware */
+        DigitalOutput_Shadow =
+            0x0000U; /* Initialize shadow register to match hardware */
 
         LOG_INF("[DO] Module initialized; all outputs OFF");
     }
@@ -59,10 +60,10 @@ void DigitalOutput_SyncLcd(void)
 {
     for (uint16_t i = 0U; i < DIGITAL_OUTPUT_NUM_CHANNELS; i++)
     {
-        bool val = ((g_shadow >> i) & 0x01U) != 0U;
+        bool val = ((DigitalOutput_Shadow >> i) & 0x01U) != 0U;
         LcdManager_UpdateDigitalOutputStatus(i, val);
     }
-    LOG_INF("[DO] LCD synced to shadow register 0x%04X", g_shadow);
+    LOG_INF("[DO] LCD synced to shadow register 0x%04X", DigitalOutput_Shadow);
 }
 
 /* ==========================================================================
@@ -77,8 +78,8 @@ bsp_error_t DigitalOutput_SetChannel(uint16_t channel, bool value)
     }
 
     bsp_error_t err       = BSP_OK;
-    uint16_t    oldShadow = g_shadow;
-    uint16_t    newShadow = g_shadow;
+    uint16_t    oldShadow = DigitalOutput_Shadow;
+    uint16_t    newShadow = DigitalOutput_Shadow;
     uint16_t    mask      = BSP_I2CDO_CONSTRUCT_MASK(channel);
 
     if (value == true)
@@ -96,7 +97,7 @@ bsp_error_t DigitalOutput_SetChannel(uint16_t channel, bool value)
 
         if (BSP_OK == err)
         {
-            g_shadow = newShadow;
+            DigitalOutput_Shadow = newShadow;
             LcdManager_UpdateDigitalOutputStatus(channel, value);
         }
         else
@@ -120,7 +121,7 @@ bsp_error_t DigitalOutput_GetChannel(uint16_t channel, bool *value)
 
     uint16_t mask = BSP_I2CDO_CONSTRUCT_MASK(channel);
 
-    *value = ((g_shadow & mask) != 0U);
+    *value = ((DigitalOutput_Shadow & mask) != 0U);
 
     return BSP_OK;
 }
@@ -154,7 +155,7 @@ bsp_error_t DigitalOutput_ReadHardware(uint16_t channel, bool *value)
 bsp_error_t DigitalOutput_WriteAll(uint16_t mask)
 {
     bsp_error_t err       = BSP_OK;
-    uint16_t    oldShadow = g_shadow;
+    uint16_t    oldShadow = DigitalOutput_Shadow;
     uint16_t    newShadow = mask;
 
     if (newShadow != oldShadow)
@@ -163,7 +164,7 @@ bsp_error_t DigitalOutput_WriteAll(uint16_t mask)
 
         if (BSP_OK == err)
         {
-            g_shadow = newShadow;
+            DigitalOutput_Shadow = newShadow;
 
             /* Update LCD for all channels that changed */
             for (uint16_t i = 0U; i < DIGITAL_OUTPUT_NUM_CHANNELS; i++)

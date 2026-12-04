@@ -23,9 +23,9 @@
 /* ========================================================================== */
 /*                 Private Variable Declaration                               */
 /* ========================================================================== */
-static TX_MUTEX               gI2C4Mutex;
-static BSP_I2C_Target_State_t gI2C4BusStatus;
-static TX_SEMAPHORE           xI2cTxSemaphore;
+static TX_MUTEX               BSP_I2C4_Mutex;
+static BSP_I2C_Target_State_t BSP_I2C4_BusStatus;
+static TX_SEMAPHORE           BSP_I2C4_TxSemaphore;
 
 /* ========================================================================== */
 /*                 Public Functions                                           */
@@ -33,15 +33,18 @@ static TX_SEMAPHORE           xI2cTxSemaphore;
 
 void BSP_I2C_Controller_MutexInit(void)
 {
-    (void)tx_mutex_create(&gI2C4Mutex, "I2C4_CTRL", TX_INHERIT);
+    (void)tx_mutex_create(&BSP_I2C4_Mutex, "I2C4_CTRL", TX_INHERIT);
 }
 
 UINT BSP_I2C_Controller_MutexLock(void)
 {
-    return tx_mutex_get(&gI2C4Mutex, TX_MS_TO_TICKS(SEMPHR_TIMEOUT));
+    return tx_mutex_get(&BSP_I2C4_Mutex, TX_MS_TO_TICKS(SEMPHR_TIMEOUT));
 }
 
-void BSP_I2C_Controller_MutexUnlock(void) { (void)tx_mutex_put(&gI2C4Mutex); }
+void BSP_I2C_Controller_MutexUnlock(void)
+{
+    (void)tx_mutex_put(&BSP_I2C4_Mutex);
+}
 
 bsp_error_t BSP_I2C_Target_ParamsInit(BSP_I2C_Target_State_t *statePtr)
 {
@@ -130,9 +133,9 @@ bsp_error_t BSP_I2C_Init(void)
     GPIO_PinState sclState;
     GPIO_PinState sdaState;
 
-    (void)tx_semaphore_create(&xI2cTxSemaphore, "I2C4_TX", 0U);
+    (void)tx_semaphore_create(&BSP_I2C4_TxSemaphore, "I2C4_TX", 0U);
 
-    BSP_I2C_Target_Init(&gI2C4BusStatus);
+    BSP_I2C_Target_Init(&BSP_I2C4_BusStatus);
 
     /* Manually check if SDA/SCL are HIGH (idle)
        If they are LOW, the bus is grounded or damaged.
@@ -141,12 +144,12 @@ bsp_error_t BSP_I2C_Init(void)
     sdaState = HAL_GPIO_ReadPin(I2C4_SDA_GPIO_Port, I2C4_SDA_Pin);
     if ((sclState == GPIO_PIN_RESET) || (sdaState == GPIO_PIN_RESET))
     {
-        BSP_I2C_Target_Disconnect(&gI2C4BusStatus);
+        BSP_I2C_Target_Disconnect(&BSP_I2C4_BusStatus);
         ret = BSP_ERROR;  // Bus is pulled low (shorted)
     }
     else
     {
-        BSP_I2C_Target_Connect(&gI2C4BusStatus);
+        BSP_I2C_Target_Connect(&BSP_I2C4_BusStatus);
         BSP_I2C_Controller_MutexInit();
         ret = BSP_I2CDO_init();
         if (ret == BSP_OK)
@@ -161,7 +164,7 @@ bsp_error_t BSP_I2C_Init(void)
 uint32_t BSP_I2C_GetBusStatus(void)
 {
     uint32_t ret = 0;
-    BSP_I2C_Target_GetState(&gI2C4BusStatus, &ret);
+    BSP_I2C_Target_GetState(&BSP_I2C4_BusStatus, &ret);
     return ret;
 }
 
@@ -175,7 +178,7 @@ HAL_StatusTypeDef I2C_WriteData_Async(I2C_HandleTypeDef *hi2c,
 
     if (status == HAL_OK)
     {
-        if (tx_semaphore_get(&xI2cTxSemaphore, TX_MS_TO_TICKS(100)) ==
+        if (tx_semaphore_get(&BSP_I2C4_TxSemaphore, TX_MS_TO_TICKS(100)) ==
             TX_SUCCESS)
         {
             status = HAL_OK;
@@ -193,7 +196,7 @@ void HAL_I2C_MasterTxCpltCallback(I2C_HandleTypeDef *hi2c)
 {
     if (hi2c->Instance == I2C4)
     {
-        (void)tx_semaphore_put(&xI2cTxSemaphore);
+        (void)tx_semaphore_put(&BSP_I2C4_TxSemaphore);
     }
 }
 
@@ -201,6 +204,6 @@ void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c)
 {
     if (hi2c->Instance == I2C4)
     {
-        (void)tx_semaphore_put(&xI2cTxSemaphore);
+        (void)tx_semaphore_put(&BSP_I2C4_TxSemaphore);
     }
 }

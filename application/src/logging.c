@@ -35,27 +35,27 @@
 #define SYSLOG_APP_NAME                "jerry"
 
 #if CMAKE_ENABLE_SYSLOG
-#define SYSLOG_PORT         (514U)
-#define SYSLOG_SLOT_COUNT   (4U)                  /* 4 x 256 B = 1 KB budget */
-#define SYSLOG_SLOT_SIZE    (LOG_MAX_MSG_LEN)
-#define SYSLOG_QUEUE_BYTES  (SYSLOG_SLOT_COUNT * sizeof(ULONG))
-#define SYSLOG_IDLE_TICKS   (TX_MS_TO_TICKS(1000U))
+#define SYSLOG_PORT        (514U)
+#define SYSLOG_SLOT_COUNT  (4U) /* 4 x 256 B = 1 KB budget */
+#define SYSLOG_SLOT_SIZE   (LOG_MAX_MSG_LEN)
+#define SYSLOG_QUEUE_BYTES (SYSLOG_SLOT_COUNT * sizeof(ULONG))
+#define SYSLOG_IDLE_TICKS  (TX_MS_TO_TICKS(1000U))
 #endif
 
 /* ========================================================================== */
 /*                 Private Variables                                          */
 /* ========================================================================== */
-static int g_log_level = LOG_LEVEL_WARNING;
+static int Logging_Level = LOG_LEVEL_WARNING;
 
 #if CMAKE_ENABLE_SYSLOG
 /* Objects created in main.c (tx_application_define). */
-extern NX_IP          NetX_IpInstance;
-extern NX_PACKET_POOL NetX_PacketPool0;
+extern NX_IP              NetX_IpInstance;
+extern NX_PACKET_POOL     NetX_PacketPool0;
 extern IWDG_HandleTypeDef hiwdg;
 
-static char s_slot_pool[SYSLOG_SLOT_COUNT][SYSLOG_SLOT_SIZE];
-static ULONG s_free_storage[SYSLOG_SLOT_COUNT];
-static ULONG s_ready_storage[SYSLOG_SLOT_COUNT];
+static char     s_slot_pool[SYSLOG_SLOT_COUNT][SYSLOG_SLOT_SIZE];
+static ULONG    s_free_storage[SYSLOG_SLOT_COUNT];
+static ULONG    s_ready_storage[SYSLOG_SLOT_COUNT];
 static TX_QUEUE s_free_queue;
 static TX_QUEUE s_ready_queue;
 
@@ -80,31 +80,25 @@ static UINT Logging_UdpSendString(char *message);
 /*                 Public Functions                                           */
 /* ========================================================================== */
 
-void AppLog_SetLevel(int level)
-{
-    g_log_level = level;
-}
+void AppLog_SetLevel(int level) { Logging_Level = level; }
 
-int AppLog_GetLevel(void)
-{
-    return g_log_level;
-}
+int AppLog_GetLevel(void) { return Logging_Level; }
 
 void AppLog_Message(int level, int syslog_severity, const char *level_str,
                     const char *fmt, ...)
 {
-    if (level < g_log_level)
+    if (level < Logging_Level)
     {
         return;
     }
 
-    char combined_buf[LOG_MAX_MSG_LEN];
-    int  offset = 0;
+    char  combined_buf[LOG_MAX_MSG_LEN];
+    int   offset = 0;
     char *hostname;
 
     App_RTC_TimeTypeDef timeDate = {0};
 
-    const char *task_name = "-";
+    const char *task_name      = "-";
     TX_THREAD  *current_thread = tx_thread_identify();
     if (current_thread != TX_NULL && current_thread->tx_thread_name != TX_NULL)
     {
@@ -241,13 +235,13 @@ void AppTask_LogThread(void *pvParameters)
                              TX_WAIT_FOREVER);
 
 #if CMAKE_ENABLE_SYSLOG
-    UINT isTcpReady;
+    bool isTcpReady;
     /* Wait for network to be enabled */
     do
     {
         isTcpReady = NetworkSync_WaitForTcpReady();
         HAL_IWDG_Refresh(&hiwdg);
-    } while (isTcpReady == pdFALSE);
+    } while (!isTcpReady);
 
     (void)Logging_UdpSendInit();
 
@@ -371,8 +365,7 @@ static UINT Logging_UdpSendString(char *message)
         return status;
     }
 
-    return nx_udp_socket_send(&s_syslog_socket, packet, s_dest_ip,
-                              SYSLOG_PORT);
+    return nx_udp_socket_send(&s_syslog_socket, packet, s_dest_ip, SYSLOG_PORT);
 }
 #endif
 

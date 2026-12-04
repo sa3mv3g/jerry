@@ -20,23 +20,23 @@ static inline bsp_error_t BSP_I2C_MapStatus(HAL_StatusTypeDef status);
 /*                 Private Variable Declaration                               */
 /* ========================================================================== */
 extern I2C_HandleTypeDef      hi2c4;
-static BSP_I2C_Target_State_t gLcdConnState;
+static BSP_I2C_Target_State_t BSP_I2C_LcdConnState;
 
 /* ========================================================================== */
 /*                 Public Functions                                           */
 /* ========================================================================== */
 bsp_error_t BSP_I2C_LcdInit()
 {
-    BSP_I2C_Target_Init(&gLcdConnState);
+    BSP_I2C_Target_Init(&BSP_I2C_LcdConnState);
 
     if (HAL_I2C_IsDeviceReady(&hi2c4, BSP_I2CLCD_ADDRESS, RETRY_COUNTS,
                               BSP_I2CLCD_TIMEOUT) == HAL_OK)
     {
-        BSP_I2C_Target_Connect(&gLcdConnState);
+        BSP_I2C_Target_Connect(&BSP_I2C_LcdConnState);
     }
     else
     {
-        BSP_I2C_Target_Disconnect(&gLcdConnState);
+        BSP_I2C_Target_Disconnect(&BSP_I2C_LcdConnState);
     }
 
     return BSP_OK;
@@ -59,7 +59,7 @@ bsp_error_t BSP_I2C_LcdRead(uint8_t address, uint8_t *buff, uint16_t len,
     {
         uint32_t lcdStatus = 0;
 
-        BSP_I2C_Target_GetState(&gLcdConnState, &lcdStatus);
+        BSP_I2C_Target_GetState(&BSP_I2C_LcdConnState, &lcdStatus);
 
         if (BSP_I2C_TARGET_STATE_CONN == lcdStatus)
         {
@@ -70,12 +70,12 @@ bsp_error_t BSP_I2C_LcdRead(uint8_t address, uint8_t *buff, uint16_t len,
             /* Update state machine based on transaction result */
             if (ret != BSP_OK)
             {
-                BSP_I2C_Target_Disconnect(&gLcdConnState);
+                BSP_I2C_Target_Disconnect(&BSP_I2C_LcdConnState);
             }
             else
             {
                 /* If successful, ensure state is marked as connected */
-                BSP_I2C_Target_Connect(&gLcdConnState);
+                BSP_I2C_Target_Connect(&BSP_I2C_LcdConnState);
             }
         }
         else
@@ -107,7 +107,7 @@ bsp_error_t BSP_I2C_LcdWrite(uint8_t address, uint8_t *buff, uint16_t len,
     {
         uint32_t lcdStatus = 0;
 
-        BSP_I2C_Target_GetState(&gLcdConnState, &lcdStatus);
+        BSP_I2C_Target_GetState(&BSP_I2C_LcdConnState, &lcdStatus);
 
         if (BSP_I2C_TARGET_STATE_CONN == lcdStatus)
         {
@@ -116,11 +116,11 @@ bsp_error_t BSP_I2C_LcdWrite(uint8_t address, uint8_t *buff, uint16_t len,
 
             if (ret != BSP_OK)
             {
-                BSP_I2C_Target_Disconnect(&gLcdConnState);
+                BSP_I2C_Target_Disconnect(&BSP_I2C_LcdConnState);
             }
             else
             {
-                BSP_I2C_Target_Connect(&gLcdConnState);
+                BSP_I2C_Target_Connect(&BSP_I2C_LcdConnState);
             }
         }
         else

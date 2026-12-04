@@ -140,9 +140,8 @@ static void update_lcd_inputs(void)
 
         if (BSP_GPIODI_Read(channel, &digitalInputValue) == BSP_OK)
         {
-            LcdManager_UpdateDigitalInputStatus(channel,
-                                                (digitalInputValue ==
-                                                 GPIO_PIN_SET));
+            LcdManager_UpdateDigitalInputStatus(
+                channel, (digitalInputValue == GPIO_PIN_SET));
         }
     }
 

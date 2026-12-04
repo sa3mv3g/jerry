@@ -68,12 +68,11 @@ static NX_MDNS NetworkMdns;
 static ULONG   NetworkMdnsStack[NETWORK_MDNS_STACK_SIZE / sizeof(ULONG)];
 static ULONG
     NetworkMdnsLocalCache[NETWORK_MDNS_LOCAL_CACHE_SIZE / sizeof(ULONG)];
-static ULONG
-    NetworkMdnsPeerCache[NETWORK_MDNS_PEER_CACHE_SIZE / sizeof(ULONG)];
-static char NetworkMdnsHostname[32];
-static bool NetworkMdnsCreated = false;
-static bool NetworkMdnsRunning = false;
-static bool NetworkMdnsLinkUp  = false;
+static ULONG NetworkMdnsPeerCache[NETWORK_MDNS_PEER_CACHE_SIZE / sizeof(ULONG)];
+static char  NetworkMdnsHostname[32];
+static bool  NetworkMdnsCreated = false;
+static bool  NetworkMdnsRunning = false;
+static bool  NetworkMdnsLinkUp  = false;
 #endif
 
 /* ========================================================================== */
@@ -96,8 +95,8 @@ static VOID NetworkSntp_TimeUpdate(NX_SNTP_TIME_MESSAGE* time_update_ptr,
     (void)time_update_ptr;
 
     unix_sec = (unsigned int)(local_time->seconds - NETWORK_NTP_UNIX_OFFSET);
-    unix_us  = (unsigned int)(((uint64_t)local_time->fraction * 1000000ULL) >>
-                             32U);
+    unix_us =
+        (unsigned int)(((uint64_t)local_time->fraction * 1000000ULL) >> 32U);
 
     BSP_RTC_SetUnixTimestamp(unix_sec, unix_us);
 }
@@ -125,9 +124,9 @@ static void NetworkSntp_Start(void)
         return;
     }
 
-    status = nx_sntp_client_create(&NetworkSntpClient, &NetX_IpInstance, 0U,
-                                   &NetX_PacketPool0, NX_NULL, NX_NULL,
-                                   NX_NULL);
+    status =
+        nx_sntp_client_create(&NetworkSntpClient, &NetX_IpInstance, 0U,
+                              &NetX_PacketPool0, NX_NULL, NX_NULL, NX_NULL);
     if (NX_SUCCESS != status)
     {
         LOG_ERR("[Network] nx_sntp_client_create failed (status %u)",
@@ -138,9 +137,10 @@ static void NetworkSntp_Start(void)
     status = nx_sntp_client_initialize_unicast(&NetworkSntpClient, server_ip);
     if (NX_SUCCESS != status)
     {
-        LOG_ERR("[Network] nx_sntp_client_initialize_unicast failed "
-                "(status %u)",
-                (unsigned int)status);
+        LOG_ERR(
+            "[Network] nx_sntp_client_initialize_unicast failed "
+            "(status %u)",
+            (unsigned int)status);
         return;
     }
 
@@ -148,9 +148,10 @@ static void NetworkSntp_Start(void)
                                                    NetworkSntp_TimeUpdate);
     if (NX_SUCCESS != status)
     {
-        LOG_ERR("[Network] nx_sntp_client_set_time_update_notify failed "
-                "(status %u)",
-                (unsigned int)status);
+        LOG_ERR(
+            "[Network] nx_sntp_client_set_time_update_notify failed "
+            "(status %u)",
+            (unsigned int)status);
         return;
     }
 
@@ -184,10 +185,10 @@ static UINT NetworkMdns_Register(void)
         return status;
     }
 
-    status = nx_mdns_service_add(
-        &NetworkMdns, (UCHAR*)NetworkMdnsHostname,
-        (UCHAR*)NETWORK_MDNS_SERVICE_TYPE, NX_NULL, NX_NULL,
-        NETWORK_MDNS_TTL, 0U, 0U, NETWORK_MDNS_PORT, NX_TRUE, 0U);
+    status = nx_mdns_service_add(&NetworkMdns, (UCHAR*)NetworkMdnsHostname,
+                                 (UCHAR*)NETWORK_MDNS_SERVICE_TYPE, NX_NULL,
+                                 NX_NULL, NETWORK_MDNS_TTL, 0U, 0U,
+                                 NETWORK_MDNS_PORT, NX_TRUE, 0U);
     if (NX_MDNS_SUCCESS != status)
     {
         LOG_ERR("[Network] nx_mdns_service_add failed (status %u)",
@@ -197,8 +198,7 @@ static UINT NetworkMdns_Register(void)
     }
 
     NetworkMdnsRunning = true;
-    LOG_INF("[Network] mDNS service registered: %s",
-            NetworkMdnsHostname);
+    LOG_INF("[Network] mDNS service registered: %s", NetworkMdnsHostname);
     return NX_MDNS_SUCCESS;
 }
 
@@ -213,8 +213,7 @@ static void NetworkMdns_Start(void)
     int  written;
 
     written = snprintf(NetworkMdnsHostname, sizeof(NetworkMdnsHostname),
-                       "jerry-dev-%u",
-                       (unsigned int)BSP_GetDeviceAddress());
+                       "jerry-dev-%u", (unsigned int)BSP_GetDeviceAddress());
     if ((written < 0) || ((size_t)written >= sizeof(NetworkMdnsHostname)))
     {
         LOG_ERR("[Network] mDNS hostname build failed");
@@ -266,9 +265,9 @@ static void NetworkMdns_Update(void)
     ULONG actual_status = 0UL;
     bool  link_up;
 
-    link_up = (NX_SUCCESS == nx_ip_status_check(&NetX_IpInstance,
-                                                NX_IP_LINK_ENABLED,
-                                                &actual_status, TX_NO_WAIT));
+    link_up =
+        (NX_SUCCESS == nx_ip_status_check(&NetX_IpInstance, NX_IP_LINK_ENABLED,
+                                          &actual_status, TX_NO_WAIT));
     if (link_up == NetworkMdnsLinkUp)
     {
         return;
@@ -316,7 +315,8 @@ void AppTask_NetworkThread(void* pvParameters)
         bound = (NX_SUCCESS == netxApiStatus);
     }
 #else
-    /* Static IP was already set by nx_ip_create() in tx_application_define(). */
+    /* Static IP was already set by nx_ip_create() in tx_application_define().
+     */
     bound = true;
 #endif
 
