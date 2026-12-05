@@ -915,7 +915,11 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     HAL_IncTick();
   }
   /* USER CODE BEGIN Callback 1 */
-
+  if (htim->Instance == TIM6)
+  {
+    /* ThreadX tick: TIM6 drives the ThreadX timer via the weak BSP hook. */
+    BSP_TickHook();
+  }
   /* USER CODE END Callback 1 */
 }
 

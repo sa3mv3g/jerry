@@ -104,6 +104,7 @@ FetchContent_Declare(
     FCD_netxduo
     GIT_REPOSITORY https://github.com/eclipse-threadx/netxduo.git
     GIT_TAG        master
+    GIT_SUBMODULES ""
     GIT_PROGRESS   TRUE
 )
 
@@ -138,22 +139,12 @@ FetchContent_Declare(
 
 message("fetching netx duo")
 FetchContent_MakeAvailable(FCD_netxduo)
-# CMake 3.22 lacks GIT_SUBMODULES support in FetchContent_Declare, so initialize
-# NetX Duo's submodules (azure-sdk-for-c, filex, threadx) manually after fetch.
-FetchContent_GetProperties(FCD_netxduo SOURCE_DIR NXDUO_SRC_DIR)
-execute_process(
-    COMMAND ${GIT_EXECUTABLE_APP} submodule update --init --recursive
-    WORKING_DIRECTORY ${NXDUO_SRC_DIR}
-    RESULT_VARIABLE _nxd_submod_result
-    OUTPUT_QUIET ERROR_QUIET
-)
-if(NOT _nxd_submod_result EQUAL 0)
-    message(WARNING "NetX Duo submodule initialization failed (result ${_nxd_submod_result}); some features may be missing")
-endif()
 
 message("fetching threadx")
 FetchContent_MakeAvailable(FCD_threadx_kernel)
 FetchContent_GetProperties(FCD_threadx_kernel SOURCE_DIR THREADX_SRC_DIR)
+# Cache the ThreadX source path so child targets (e.g. the Secure image) inherit it.
+set(THREADX_SRC_DIR "${THREADX_SRC_DIR}" CACHE INTERNAL "ThreadX kernel source directory")
 
 message("fetching cmsis")
 FetchContent_MakeAvailable(FCD_cmsis_6)
@@ -204,7 +195,9 @@ modbus_generate_code(
     GENERATED_FILES MODBUS_GENERATED_SOURCES
 )
 
-add_executable(jerry_app ${APP_SOURCES} ${APP_HEADERS})
+add_executable(jerry_app ${APP_SOURCES} ${APP_HEADERS}
+    "${CMAKE_CURRENT_SOURCE_DIR}/bsp/stm/stm32h563/NonSecure/Core/Src/tx_initialize_low_level.S"
+)
 
 target_include_directories(jerry_app PRIVATE
     inc

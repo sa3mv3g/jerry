@@ -27,8 +27,7 @@
 #define LCD_MANAGER_DIGITAL_OUTPUT_ROW_ID     (2U)
 #define LCD_MANAGER_DIGITAL_INPUT_ROW_ID      (1U)
 
-    static char LcdManager_Strings[LCD_MANAGER_ROWS_MAX]
-                                  [LCD_MANAGER_COLS_MAX + 1];
+static char LcdManager_Strings[LCD_MANAGER_ROWS_MAX][LCD_MANAGER_COLS_MAX + 1];
 static TX_SEMAPHORE  LcdManager_UpdateSem;
 static uint8_t       LcdManager_IpLastOctet                    = 0;
 static uint8_t       LcdManager_ModbusAddress                  = 0;

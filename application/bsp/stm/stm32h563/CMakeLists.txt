@@ -173,6 +173,17 @@ target_sources(jerry_secure_app PRIVATE
 target_include_directories(jerry_secure_app PUBLIC
     ${MX_Include_Dirs}
     Drivers/BSP/STM32H5xx_Nucleo
+    # ThreadX port headers required by the secure-stack implementation
+    ${THREADX_SRC_DIR}/common/inc
+    ${THREADX_SRC_DIR}/ports/cortex_m33/gnu/inc
+)
+
+# ThreadX secure-stack implementation (cmse_nonsecure_entry entry points)
+target_sources(jerry_secure_app PRIVATE
+    ${THREADX_SRC_DIR}/ports/cortex_m33/gnu/src/tx_thread_secure_stack.c
+    ${THREADX_SRC_DIR}/ports/cortex_m33/gnu/src/tx_thread_secure_stack_initialize.S
+    ${THREADX_SRC_DIR}/ports/cortex_m33/gnu/src/tx_thread_secure_stack_allocate.S
+    ${THREADX_SRC_DIR}/ports/cortex_m33/gnu/src/tx_thread_secure_stack_free.S
 )
 
 target_compile_options(jerry_secure_app PRIVATE

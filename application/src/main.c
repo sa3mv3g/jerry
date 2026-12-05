@@ -80,9 +80,9 @@ _Static_assert(NX_APP_PACKET_POOL_SIZE <= NX_APP_MEMORY_BUDGET_BYTES,
  */
 typedef struct
 {
-    TX_THREAD*  tcb;  /**< ThreadX thread control block. */
-    CHAR* name;       /**< Thread name (used for both tx_thread_create and the
-                         failure message). */
+    TX_THREAD* tcb;  /**< ThreadX thread control block. */
+    CHAR*      name; /**< Thread name (used for both tx_thread_create and the
+                        failure message). */
     void (*entry_function)(ULONG);
 } AppTask_ThreadDef_t;
 
@@ -409,6 +409,12 @@ int main(void)
     }
     return 0;
 }
+/* ThreadX port timer entry point (not exposed in tx_api.h). */
+extern void _tx_timer_interrupt(void);
+
+/* Strong implementation of the BSP tick hook (overrides the HAL TIM6 path).
+   Called from HAL_TIM_PeriodElapsedCallback on every TIM6 period.  */
+void BSP_TickHook(void) { _tx_timer_interrupt(); }
 
 /* ========================================================================== */
 /*                 Private Functions                                          */
