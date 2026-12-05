@@ -8,7 +8,7 @@
 #   - Support for 16x2, 20x4, 16x4, and 20x2 LCD configurations
 #   - Custom character support
 #   - Backlight control
-#   - Thread-safe design for FreeRTOS environments
+#   - Thread-safe design for RTOS environments
 #
 # Usage:
 #   add_subdirectory(dependencies/lcd_i2c)

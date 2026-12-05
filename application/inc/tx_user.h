@@ -161,6 +161,11 @@
 
 #define TX_ENABLE_STACK_CHECKING
 
+/* Non-Secure-only build: no secure calls today, so the secure-stack hooks are
+   excluded. Switch to full TrustZone mode (remove this define and provide the
+   veneers) when Non-Secure code starts calling Secure functions. */
+#define TX_SINGLE_MODE_NON_SECURE
+
 /* Determine if random number is used for stack filling. By default, ThreadX
    uses a fixed pattern for stack filling. When the following is defined,
    ThreadX uses a random number for stack filling. This is effective only when

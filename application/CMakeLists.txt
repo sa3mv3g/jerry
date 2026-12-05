@@ -154,6 +154,8 @@ endif()
 message("fetching threadx")
 FetchContent_MakeAvailable(FCD_threadx_kernel)
 FetchContent_GetProperties(FCD_threadx_kernel SOURCE_DIR THREADX_SRC_DIR)
+# Cache the ThreadX source path so child targets (e.g. the Secure image) inherit it.
+set(THREADX_SRC_DIR "${THREADX_SRC_DIR}" CACHE INTERNAL "ThreadX kernel source directory")
 
 message("fetching cmsis")
 FetchContent_MakeAvailable(FCD_cmsis_6)
@@ -204,7 +206,9 @@ modbus_generate_code(
     GENERATED_FILES MODBUS_GENERATED_SOURCES
 )
 
-add_executable(jerry_app ${APP_SOURCES} ${APP_HEADERS})
+add_executable(jerry_app ${APP_SOURCES} ${APP_HEADERS}
+    "${CMAKE_CURRENT_SOURCE_DIR}/bsp/stm/stm32h563/NonSecure/Core/Src/tx_initialize_low_level.S"
+)
 
 target_include_directories(jerry_app PRIVATE
     inc

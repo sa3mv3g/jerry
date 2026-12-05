@@ -10,7 +10,7 @@
 /* ========================================================================== */
 /*                 Private Definitions and Macros                             */
 /* ========================================================================== */
-#define SEMPHR_TIMEOUT (100U)
+#define SEMPHR_TIMEOUT          (100U)
 #define BSP_I2C_MS_TO_TICKS(ms) (((ms) * TX_TIMER_TICKS_PER_SECOND) / 1000U)
 
 /* ========================================================================== */
@@ -179,8 +179,7 @@ HAL_StatusTypeDef I2C_WriteData_Async(I2C_HandleTypeDef *hi2c,
 
     if (status == HAL_OK)
     {
-        if (tx_semaphore_get(&BSP_I2C4_TxSemaphore,
-                             BSP_I2C_MS_TO_TICKS(100)) ==
+        if (tx_semaphore_get(&BSP_I2C4_TxSemaphore, BSP_I2C_MS_TO_TICKS(100)) ==
             TX_SUCCESS)
         {
             status = HAL_OK;
