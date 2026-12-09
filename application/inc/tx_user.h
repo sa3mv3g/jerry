@@ -91,8 +91,6 @@
 #define TX_TIMER_THREAD_PRIORITY                ????
 */
 
-/* Timer thread stack size. Measured 720 B live peak and 828 B Debug -O0 static bound.
-   1536 B gives 53.9% utilization vs 70.6% live / 80.9% static at default 1024 B. */
 #define TX_TIMER_THREAD_STACK_SIZE (1536UL)
 
 /* Define the maximum size of a message in the a queue. the Default value is
@@ -102,15 +100,7 @@
 #define TX_QUEUE_MESSAGE_MAX_SIZE              TX_16_ULONG
 */
 
-/* Define the common timer tick reference for use by other middleware
-   components. This MUST match the real period of the hardware tick source
-   that calls _tx_timer_interrupt(). On this board TIM6 (HAL timebase, see
-   application/bsp/stm/stm32h563/NonSecure/Core/Src/stm32h5xx_hal_timebase_tim.c)
-   runs at 1 kHz (1 ms period, Period = 100000/1000 - 1 on a 100 kHz counter),
-   so the tick rate is 1000 ticks/s. Do NOT use the ThreadX default of 100
-   (10 ms); leaving it at 100 makes every ThreadX and NetX Duo timeout and
-   periodic timer run 10x too fast. */
-#define TX_TIMER_TICKS_PER_SECOND       (1000UL)
+#define TX_TIMER_TICKS_PER_SECOND (1000UL)
 
 /* Define this option to qualify object names as pointers to const.  */
 

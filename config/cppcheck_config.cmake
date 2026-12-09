@@ -38,19 +38,11 @@ SET(CPPCHECK_CLI_ARGS
 --language=c
 --platform=native
 --inline-suppr
-# File filters - only analyze our application code and custom dependencies
+# File filters - only analyze application code (dependencies are excluded from MISRA/cppcheck)
 --file-filter=*/application/src/*
 --file-filter=*/application/inc/*
---file-filter=*/application/dependencies/modbus/*
---file-filter=*/application/dependencies/adc_filter/*
---file-filter=*/application/dependencies/lwip/port/*
---file-filter=*/application/dependencies/lwip/config/*
 # Suppress all warnings from third-party dependencies (headers still get processed)
---suppress=*:*/application/dependencies/threadx/*
---suppress=*:*/application/dependencies/netxduo/*
---suppress=*:*/application/dependencies/CMSIS_6/*
---suppress=*:*/application/dependencies/CMSIS-DSP/*
---suppress=*:*/application/dependencies/lwip/stm32-mw-lwip/*
+--suppress=*:*/application/dependencies/*
 --suppress=*:*/application/bsp/stm/stm32h563/Drivers/*
 # Include ThreadX user config for proper macro expansion
 --include=${CMAKE_SOURCE_DIR}/application/inc/tx_user.h

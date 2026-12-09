@@ -385,7 +385,8 @@ static UINT Logging_UdpSendString(char *message)
         return status;
     }
 
-    status = nx_udp_socket_send(&s_syslog_socket, packet, s_dest_ip, SYSLOG_PORT);
+    status =
+        nx_udp_socket_send(&s_syslog_socket, packet, s_dest_ip, SYSLOG_PORT);
     if (NX_SUCCESS != status)
     {
         /* Send failed: NetX did not take the packet, so release it here. */

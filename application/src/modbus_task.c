@@ -53,11 +53,6 @@ extern NX_PACKET_POOL NetX_PacketPool0;
 /** Accept wait; wakes the thread periodically to refresh the watchdog */
 #define MODBUS_ACCEPT_TIMEOUT_MS 1000U
 
-/**
- * Per-call receive wait. Wakes the thread to refresh the watchdog and to check
- * s_abort_requested. Must stay well below the IWDG early-wakeup window (~400 ms,
- * see MX_IWDG_Init) so the abort is acted on before the reset.
- */
 #define MODBUS_RECV_POLL_MS 100U
 
 /** Idle time (no received data) after which the connection is closed */
@@ -488,8 +483,6 @@ static void modbus_handle_connection(NX_TCP_SOCKET *socket_ptr)
 
         if (s_abort_requested)
         {
-            /* Thread context: NetX Duo calls are safe here. The ISR only set
-             * the flag. NX_NO_WAIT so the thread does not block before reset. */
             LOG_WRN("[Modbus] Abort requested (watchdog early wakeup).");
             (void)nx_tcp_socket_disconnect(socket_ptr, NX_NO_WAIT);
             break;

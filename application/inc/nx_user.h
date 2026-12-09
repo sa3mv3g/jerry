@@ -38,10 +38,8 @@
 /*                 DHCP client                                                */
 /* ========================================================================== */
 
-/* DHCP client thread stack size in bytes. Default 4096 B used only 604 B live /
- * 1308 B static (63.9% at 2048 B, saving 2 KB RAM). */
-#define NX_DHCP_THREAD_STACK_SIZE     (2048U)
-#define NX_DHCP_THREAD_PRIORITY       (4U)
+#define NX_DHCP_THREAD_STACK_SIZE (2048U)
+#define NX_DHCP_THREAD_PRIORITY   (4U)
 
 /* ========================================================================== */
 /*                 SNTP client                                                */
@@ -65,4 +63,3 @@
 #define NX_MDNS_DISABLE_CLIENT
 
 #endif /* NX_USER_H */
-

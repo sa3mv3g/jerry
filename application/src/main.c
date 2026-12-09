@@ -59,18 +59,6 @@ _Static_assert(NX_APP_PACKET_POOL_SIZE <= NX_APP_MEMORY_BUDGET_BYTES,
 _Static_assert(NX_APP_PACKET_COUNT >= (ETH_RX_DESC_CNT + 8U),
                "NetX packet pool must leave headroom above ETH RX descriptors");
 
-/*
- * NetX IP instance sizing. These are ThreadX stacks and NetX caches, NOT part
- * of the 16 KB packet-pool budget above.
- *   IP helper thread stack = 3072 B (static bound with _nx_tcp_no_connection_reset
- *     is 1788 B; 3 KB gives 58.2% utilization / 1284 B margin). The helper
- *     thread runs driver deferred-event processing and periodic NetX timers.
- *   IP helper thread priority = 1, outranking Modbus (2) and all other
- *     application/NetX addon threads.
- *   ARP cache = 1024 B, per migration plan sec. 3.1 (small single-segment
- *     LAN). The exact entry count depends on sizeof(NX_ARP), which was not
- *     verified against the fetched headers.
- */
 #define NX_APP_IP_THREAD_STACK_SIZE (3072U)
 #define NX_APP_IP_THREAD_PRIORITY   (1U)
 #define NX_APP_ARP_CACHE_SIZE       (1024U)
@@ -88,8 +76,8 @@ typedef struct
     CHAR*      name; /**< Thread name (used for both tx_thread_create and the
                         failure message). */
     void (*entry_function)(ULONG);
-    ULONG      stack_size; /**< Thread stack size in bytes. */
-    UINT       priority;   /**< Thread priority. */
+    ULONG stack_size; /**< Thread stack size in bytes. */
+    UINT  priority;   /**< Thread priority. */
 } AppTask_ThreadDef_t;
 
 /* ========================================================================== */
@@ -466,9 +454,8 @@ static UINT AppTask_CreateThread(TX_BYTE_POOL*              pool,
     {
         threadxApiStatus = tx_thread_create(
             def->tcb, def->name, def->entry_function, 0, pointer,
-            def->stack_size, def->priority,
-            def->priority, APPTASK_DEFAULT_TIME_SLICE_TICKS,
-            TX_AUTO_START);
+            def->stack_size, def->priority, def->priority,
+            APPTASK_DEFAULT_TIME_SLICE_TICKS, TX_AUTO_START);
     }
 
     if (TX_SUCCESS != threadxApiStatus)

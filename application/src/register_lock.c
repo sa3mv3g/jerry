@@ -25,8 +25,9 @@ void RegisterLock_Init(void)
     if (!s_register_mutex_ready)
     {
         /* Surface the failure: register access will be unprotected. */
-        LOG_ERR("[RegisterLock] mutex creation failed; register access is "
-                "NOT protected");
+        LOG_ERR(
+            "[RegisterLock] mutex creation failed; register access is "
+            "NOT protected");
     }
 }
 
