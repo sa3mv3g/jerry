@@ -6,8 +6,7 @@
  *
  * This file is pulled into the NetX Duo build when NX_INCLUDE_USER_DEFINE_FILE
  * is defined (see application/CMakeLists.txt). Every macro here overrides the
- * matching default in the NetX Duo headers. Values follow the migration plan
- * (plans/netxduo_migration_plan.md).
+ * matching default in the NetX Duo headers.
  */
 
 #ifndef NX_USER_H
@@ -36,11 +35,21 @@
 #define NX_TCP_KEEPALIVE_RETRIES (3U)
 
 /* ========================================================================== */
+/*                 DHCP client                                                */
+/* ========================================================================== */
+
+/* DHCP client thread stack size in bytes. Default 4096 B used only 604 B live /
+ * 1308 B static (63.9% at 2048 B, saving 2 KB RAM). */
+#define NX_DHCP_THREAD_STACK_SIZE     (2048U)
+#define NX_DHCP_THREAD_PRIORITY       (4U)
+
+/* ========================================================================== */
 /*                 SNTP client                                                */
 /* ========================================================================== */
 
 /* Accept stratum 1 servers; tools/ntp_server.py advertises stratum 1. */
 #define NX_SNTP_CLIENT_MIN_SERVER_STRATUM (1)
+#define NX_SNTP_CLIENT_THREAD_PRIORITY    (5U)
 
 /* Unicast poll interval in seconds (matches the old lwIP poll mode). */
 #define NX_SNTP_CLIENT_UNICAST_POLL_INTERVAL (3600)
@@ -56,3 +65,4 @@
 #define NX_MDNS_DISABLE_CLIENT
 
 #endif /* NX_USER_H */
+

@@ -6,10 +6,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "app_log.h"
 #include "app_tasks.h"
 #include "app_version.h"
 #include "bsp.h"
 #include "bsp_i2c.h"
+#include "digital_output.h"
 #include "lcd_i2c.h"
 #include "tx_api.h"
 #include "tx_semaphore.h"
@@ -237,6 +239,18 @@ void AppTask_LcdManThread(ULONG pvParameters)
     (void)tx_event_flags_get(&AppTask_TaskInitDoneEvent,
                              APPTASK_ALL_TASK_EVENT_MASK, TX_AND, &actual_flags,
                              TX_WAIT_FOREVER);
+
+    /* Thread context (valid wait). The I2C4 mutex used by DigitalOutput_Init()
+     * is only usable here, not from tx_application_define(). */
+    bsp_error_t doErr = DigitalOutput_Init();
+    if (doErr != BSP_OK)
+    {
+        LOG_ERR("[LCDMan] DigitalOutput_Init failed (err %d)", (int)doErr);
+    }
+
+    /* Thread context (valid wait). LcdManager_UpdateSem now exists, so the
+     * digital-output LCD state can be synced safely. */
+    DigitalOutput_SyncLcd();
 
     /* Main task loop */
     for (;;)

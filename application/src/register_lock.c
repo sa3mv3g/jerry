@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 
+#include "app_log.h"
 #include "tx_api.h"
 
 /** Static ThreadX mutex guarding the shared Modbus register data. */
@@ -21,6 +22,12 @@ void RegisterLock_Init(void)
     s_register_mutex_ready =
         (tx_mutex_create(&s_register_mutex, "register_lock", TX_INHERIT) ==
          TX_SUCCESS);
+    if (!s_register_mutex_ready)
+    {
+        /* Surface the failure: register access will be unprotected. */
+        LOG_ERR("[RegisterLock] mutex creation failed; register access is "
+                "NOT protected");
+    }
 }
 
 void RegisterLock_Acquire(void)
@@ -28,6 +35,11 @@ void RegisterLock_Acquire(void)
     if (s_register_mutex_ready)
     {
         (void)tx_mutex_get(&s_register_mutex, TX_WAIT_FOREVER);
+    }
+    else
+    {
+        /* Mutex unavailable: flag the unprotected access every time. */
+        LOG_WRN("[RegisterLock] acquire without mutex (unprotected)");
     }
 }
 

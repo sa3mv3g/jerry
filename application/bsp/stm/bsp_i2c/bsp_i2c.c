@@ -151,7 +151,6 @@ bsp_error_t BSP_I2C_Init(void)
     else
     {
         BSP_I2C_Target_Connect(&BSP_I2C4_BusStatus);
-        BSP_I2C_Controller_MutexInit();
         ret = BSP_I2CDO_init();
         if (ret == BSP_OK)
         {

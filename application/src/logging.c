@@ -30,7 +30,7 @@
 /* ========================================================================== */
 #define SYSLOG_STATE_UNCONFIG          (0U)
 #define SYSLOG_STATE_INIT              (1U)
-#define SYSLOG_PRI(facility, severity) ((facility * 8) + severity)
+#define SYSLOG_PRI(facility, severity) (((facility) * 8U) + (severity))
 #define FACILITY_USER                  (1U)
 #define SYSLOG_APP_NAME                "jerry"
 
@@ -336,15 +336,35 @@ static UINT Logging_UdpSendInit(void)
     return status;
 }
 
-/* Sends one line as a UDP datagram. NetX owns the packet after send. */
+/* Sends one line as a UDP datagram.
+ * Ownership: NetX takes the packet only on NX_SUCCESS (the send macro NULLs
+ * the local pointer). On any failure the packet is still ours, so it is
+ * released here to avoid draining the 9-packet pool. */
 static UINT Logging_UdpSendString(char *message)
 {
-    NX_PACKET *packet = NX_NULL;
-    UINT       status;
-    ULONG      len;
+    static bool s_dest_unset_warned = false;
+    static bool s_send_fail_warned  = false;
+    NX_PACKET  *packet              = NX_NULL;
+    UINT        status;
+    ULONG       len;
 
     if (!s_socket_created)
     {
+        return NX_NOT_SUCCESSFUL;
+    }
+
+    /* Destination 0.0.0.0: syslog server not configured. Skip the send before
+     * allocating a packet, and warn once. RTT is used directly so the warning
+     * does not re-enter the syslog queue. */
+    if (0UL == s_dest_ip)
+    {
+        if (!s_dest_unset_warned)
+        {
+            static const char kUnsetMsg[] =
+                "[Logging] syslog server IP not set; syslog send skipped\r\n";
+            s_dest_unset_warned = true;
+            (void)SEGGER_RTT_Write(0, kUnsetMsg, sizeof(kUnsetMsg) - 1U);
+        }
         return NX_NOT_SUCCESSFUL;
     }
 
@@ -365,7 +385,21 @@ static UINT Logging_UdpSendString(char *message)
         return status;
     }
 
-    return nx_udp_socket_send(&s_syslog_socket, packet, s_dest_ip, SYSLOG_PORT);
+    status = nx_udp_socket_send(&s_syslog_socket, packet, s_dest_ip, SYSLOG_PORT);
+    if (NX_SUCCESS != status)
+    {
+        /* Send failed: NetX did not take the packet, so release it here. */
+        (void)nx_packet_release(packet);
+        if (!s_send_fail_warned)
+        {
+            static const char kFailMsg[] =
+                "[Logging] syslog UDP send failed; packet released\r\n";
+            s_send_fail_warned = true;
+            (void)SEGGER_RTT_Write(0, kFailMsg, sizeof(kFailMsg) - 1U);
+        }
+    }
+
+    return status;
 }
 #endif
 

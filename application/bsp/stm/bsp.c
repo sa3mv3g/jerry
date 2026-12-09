@@ -157,6 +157,14 @@ bsp_error_t BSP_Init(void)
      * Systick. */
     HAL_Init();
 
+    /* TIM6 drives the ThreadX tick. It must preempt PendSV (ThreadX idles in
+     * PendSV once all threads block), so it needs a higher priority than the
+     * PendSV priority set in tx_initialize_low_level.S (lowest). Priority 5 is
+     * above PendSV and below IWDG (0) / GPDMA ch0-1 (5) and ETH (5)-level
+     * handlers that must not be starved. Must follow HAL_Init(): HAL_InitTick
+     * sets the TIM6 priority to TICK_INT_PRIORITY inside HAL_Init(). */
+    HAL_NVIC_SetPriority(TIM6_IRQn, 5, 0);
+
     BSP_ExternalCircuit_Enable();
 
     MX_IWDG_Init();

@@ -15,6 +15,9 @@
 #include "network_sync.h"
 #include "nx_api.h"
 #include "nx_stm32_eth_driver.h"
+#if CMAKE_ENABLE_DHCP
+#include "nxd_dhcp_client.h"
+#endif
 #include "rtc_manager.h"
 #if CMAKE_ENABLE_SNTP
 #include "nxd_sntp_client.h"
@@ -56,6 +59,9 @@
  * (main.c). They are referenced here, not redefined. */
 extern NX_IP          NetX_IpInstance;
 extern NX_PACKET_POOL NetX_PacketPool0;
+#if CMAKE_ENABLE_DHCP
+extern NX_DHCP NetX_DhcpClient;
+#endif
 
 #if CMAKE_ENABLE_SNTP
 /* SNTP client control block. Its thread stack is part of the struct. */
@@ -141,6 +147,7 @@ static void NetworkSntp_Start(void)
             "[Network] nx_sntp_client_initialize_unicast failed "
             "(status %u)",
             (unsigned int)status);
+        (void)nx_sntp_client_delete(&NetworkSntpClient);
         return;
     }
 
@@ -152,6 +159,7 @@ static void NetworkSntp_Start(void)
             "[Network] nx_sntp_client_set_time_update_notify failed "
             "(status %u)",
             (unsigned int)status);
+        (void)nx_sntp_client_delete(&NetworkSntpClient);
         return;
     }
 
@@ -302,6 +310,15 @@ void AppTask_NetworkThread(ULONG pvParameters)
     LOG_INF("[Network] thread started");
 
 #if CMAKE_ENABLE_DHCP
+    /* nx_dhcp_start() must run in thread context (NetX Duo rejects it from
+     * tx_application_define). This thread owns the DHCP client lifecycle. */
+    netxApiStatus = nx_dhcp_start(&NetX_DhcpClient);
+    if (NX_SUCCESS != netxApiStatus)
+    {
+        LOG_ERR("[Network] nx_dhcp_start failed (status %u)",
+                (unsigned int)netxApiStatus);
+    }
+
     LOG_INF("[Network] waiting for DHCP bind...");
 
     /* Poll for the DHCP-assigned address. This runs in a dedicated thread, so
@@ -338,6 +355,12 @@ void AppTask_NetworkThread(ULONG pvParameters)
     /* Signal readiness to consumers (Modbus, Logging) via NetworkSync. */
     NetworkSync_SignalDhcpReady();
     NetworkSync_SignalTcpReady();
+
+    /* Release the init barrier: every other app thread waits on
+     * APPTASK_ALL_TASK_EVENT_MASK, which includes this bit. Without this
+     * set they never proceed past startup. */
+    (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
+                             APPTASK_NETWORK_TASK_EVENT_MASK, TX_OR);
 
 #if CMAKE_ENABLE_SNTP
     /* Start SNTP now that the address is up. */

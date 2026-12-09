@@ -53,8 +53,12 @@ extern NX_PACKET_POOL NetX_PacketPool0;
 /** Accept wait; wakes the thread periodically to refresh the watchdog */
 #define MODBUS_ACCEPT_TIMEOUT_MS 1000U
 
-/** Per-call receive wait; wakes the thread to refresh the watchdog */
-#define MODBUS_RECV_POLL_MS 1000U
+/**
+ * Per-call receive wait. Wakes the thread to refresh the watchdog and to check
+ * s_abort_requested. Must stay well below the IWDG early-wakeup window (~400 ms,
+ * see MX_IWDG_Init) so the abort is acted on before the reset.
+ */
+#define MODBUS_RECV_POLL_MS 100U
 
 /** Idle time (no received data) after which the connection is closed */
 #define MODBUS_RECV_TIMEOUT_MS 3000U
@@ -87,6 +91,13 @@ static bool s_is_listening = false;
  * volatile.
  */
 static NX_TCP_SOCKET *volatile s_active_socket = NULL;
+
+/**
+ * Set from the IWDG early-wakeup ISR to request an abort of the active
+ * connection. The Modbus thread polls this flag and performs the disconnect in
+ * thread context, where NetX Duo calls are permitted.
+ */
+static volatile bool s_abort_requested = false;
 
 /** Receive buffer */
 static uint8_t s_rx_buffer[MODBUS_TCP_MAX_ADU_SIZE];
@@ -322,15 +333,14 @@ void AppTask_ModbusThread(ULONG pvParameters)
 void App_ModbusThread_AbortAllConnections()
 {
     /*
-        PANIC: application is about to reset. Disconnect the active Modbus
-        TCP connection (if any). NX_NO_WAIT: this runs from the IWDG
-        early-wakeup callback and must not block.
+        PANIC: application is about to reset. This runs from the IWDG
+        early-wakeup interrupt, where NetX Duo calls are not permitted, so it
+        only raises a flag. The Modbus thread observes the flag within
+        MODBUS_RECV_POLL_MS and performs the disconnect in thread context.
     */
-    NX_TCP_SOCKET *socket_ptr = s_active_socket;
-
-    if (NULL != socket_ptr)
+    if (NULL != s_active_socket)
     {
-        (void)nx_tcp_socket_disconnect(socket_ptr, NX_NO_WAIT);
+        s_abort_requested = true;
     }
 }
 
@@ -403,7 +413,8 @@ static void modbus_tcp_server_thread(void *arg)
         {
             LOG_INF("[Modbus] New connection accepted");
 
-            s_active_socket = &s_modbus_socket;
+            s_abort_requested = false;
+            s_active_socket   = &s_modbus_socket;
             modbus_handle_connection(&s_modbus_socket);
             s_active_socket = NULL;
 
@@ -415,7 +426,10 @@ static void modbus_tcp_server_thread(void *arg)
 
             status = nx_tcp_server_socket_relisten(
                 &NetX_IpInstance, MODBUS_TCP_PORT, &s_modbus_socket);
-            if (NX_SUCCESS != status)
+            /* NX_CONNECTION_PENDING means a client is already queued on this
+             * socket (documented as a successful status). Keep the listener
+             * armed; the next nx_tcp_server_socket_accept() picks it up. */
+            if ((NX_SUCCESS != status) && (NX_CONNECTION_PENDING != status))
             {
                 LOG_ERR("[Modbus] Relisten failed (%u). Re-arming listener.",
                         (unsigned int)status);
@@ -435,11 +449,19 @@ static void modbus_tcp_server_thread(void *arg)
                                                 MODBUS_TCP_PORT);
             s_is_listening = false;
         }
+        else if (NX_NOT_CONNECTED == status)
+        {
+            /* Accept wait expired with no client: the normal idle path. The
+             * accept call already waited MODBUS_ACCEPT_TIMEOUT_MS, so loop
+             * straight back without the error-retry sleep. */
+            HAL_IWDG_Refresh(&hiwdg);
+        }
         else
         {
-            /* Idle accept timeout (expected) or an unexpected error. Refresh
-             * the watchdog in both cases, and yield briefly so a persistent
-             * error cannot spin the thread. */
+            /* Genuine unexpected error. Refresh the watchdog and back off so a
+             * persistent error cannot spin the thread. */
+            LOG_ERR("[Modbus] Accept failed (%u). Retrying in 5s.",
+                    (unsigned int)status);
             HAL_IWDG_Refresh(&hiwdg);
             tx_thread_sleep(TX_MS_TO_TICKS(MODBUS_LISTEN_RETRY_MS));
         }
@@ -463,6 +485,16 @@ static void modbus_handle_connection(NX_TCP_SOCKET *socket_ptr)
     while (1)
     {
         HAL_IWDG_Refresh(&hiwdg);
+
+        if (s_abort_requested)
+        {
+            /* Thread context: NetX Duo calls are safe here. The ISR only set
+             * the flag. NX_NO_WAIT so the thread does not block before reset. */
+            LOG_WRN("[Modbus] Abort requested (watchdog early wakeup).");
+            (void)nx_tcp_socket_disconnect(socket_ptr, NX_NO_WAIT);
+            break;
+        }
+
         status = nx_tcp_socket_receive(socket_ptr, &packet_ptr,
                                        TX_MS_TO_TICKS(MODBUS_RECV_POLL_MS));
 
@@ -615,10 +647,9 @@ static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
  * @brief Send one response ADU on the connected socket
  *
  * Copies the bytes into a TCP packet from NetX_PacketPool0 and hands it to
- * nx_tcp_socket_send(). That call takes ownership of the packet on success
- * and on failure (the macro NULLs the local pointer), so it is never released
- * here. The only release is on the append failure path, where the packet has
- * not yet been handed to NetX.
+ * nx_tcp_socket_send(). Ownership: NetX takes the packet only on NX_SUCCESS
+ * (the send macro NULLs packet_ptr in that case). On any failure the packet
+ * is still owned here and is released, otherwise the 9-packet pool leaks.
  */
 static UINT modbus_send_response(NX_TCP_SOCKET *socket_ptr, const uint8_t *data,
                                  uint16_t len)
@@ -642,8 +673,21 @@ static UINT modbus_send_response(NX_TCP_SOCKET *socket_ptr, const uint8_t *data,
         return status;
     }
 
-    return nx_tcp_socket_send(socket_ptr, packet_ptr,
-                              TX_MS_TO_TICKS(MODBUS_PACKET_WAIT_MS));
+    status = nx_tcp_socket_send(socket_ptr, packet_ptr,
+                                TX_MS_TO_TICKS(MODBUS_PACKET_WAIT_MS));
+    if (NX_SUCCESS != status)
+    {
+        /* Ownership was not transferred; release to return it to the pool.
+         * packet_ptr is NULL only after a successful send, so guard on it. */
+        if (NULL != packet_ptr)
+        {
+            (void)nx_packet_release(packet_ptr);
+        }
+        LOG_ERR("[Modbus] nx_tcp_socket_send failed (%u)",
+                (unsigned int)status);
+    }
+
+    return status;
 }
 
 /**
