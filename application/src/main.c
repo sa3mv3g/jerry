@@ -7,112 +7,96 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "FreeRTOS.h"
 #include "SEGGER_RTT.h"
 #include "app_log.h"
 #include "app_tasks.h"
 #include "bsp.h"
+#include "bsp_i2c.h"
 #include "digital_output.h"
+#include "ip_specs.h"
 #include "jerry_device_registers.h"
 #include "lcd_manager.h"
+#include "network_sync.h"
+#include "nx_api.h"
+#include "nx_stm32_eth_driver.h"
+#include "nxd_dhcp_client.h"
 #include "register_lock.h"
 #include "rtc_manager.h"
-#include "task.h"
+#include "tx_api.h"
 #ifdef CMAKE_ENABLE_I2C_DEVICE_SCAN
 #include "i2c_scanner.h"
 #endif
-/* LwIP includes for memory stats */
-#include "lwip/mem.h"
-#include "lwip/memp.h"
-#include "lwip/stats.h"
-#include "network_sync.h"
 
-/* Stack size for the tasks */
-#define MAIN_TASK_STACK_SIZE       512U
-#define LOG_TASK_STACK_SIZE        1024U
-#define MODBUS_TASK_STACK_SIZE     1024U
-#define FOTA_TASK_STACK_SIZE       configMINIMAL_STACK_SIZE
-#define MONITOR_TASK_STACK_SIZE    512U
-#define TCP_ECHO_TASK_STACK_SIZE   1024U
-#define LCD_MANAGE_TASK_STACK_SIZE 1024U
+/* ========================================================================== */
+/*                 Private Definitions and Macros                             */
+/* ========================================================================== */
 
-/* ==========================================================================
- * Forward Declarations (MISRA 8.4)
- * ========================================================================== */
-void vApplicationGetIdleTaskMemory(StaticTask_t** ppxIdleTaskTCBBuffer,
-                                   StackType_t**  ppxIdleTaskStackBuffer,
-                                   uint32_t*      pulIdleTaskStackSize);
-void vApplicationGetTimerTaskMemory(StaticTask_t** ppxTimerTaskTCBBuffer,
-                                    StackType_t**  ppxTimerTaskStackBuffer,
-                                    uint32_t*      pulTimerTaskStackSize);
-void vApplicationStackOverflowHook(TaskHandle_t xTask, char* pcTaskName);
-void vApplicationMallocFailedHook(void);
-void vApplicationIdleHook(void);
-void vApplicationTickHook(void);
-void vMainTask(void* pvParameters);
+#define FATAL_FAULT_BLINK_ON_LOOPS  (600000U)  /* ~150 ms on  */
+#define FATAL_FAULT_BLINK_OFF_LOOPS (600000U)  /* ~150 ms off */
+#define FATAL_FAULT_BLINK_GAP_LOOPS (4000000U) /* ~1 s pause  */
 
-#if LWIP_STATS
-void print_lwip_memory_stats(void);
-bool check_lwip_memory_critical(void);
-#endif
-void print_task_stack_usage(void);
+/*
+ * NetX Duo packet pool sizing (40 KB total budget):
+ *   payload size   = 1536 B  (>= ETH RxBuffLen 1524; matches the reference
+ *                             DEFAULT_PAYLOAD_SIZE)
+ *   per-packet     = 1536 + sizeof(NX_PACKET)  (sizeof is compiler/config
+ *                    dependent, so it is not hardcoded here)
+ *   packet count   = 24 (ETH_RX_DESC_CNT pins 8 packets at init, plus
+ *                    concurrent TX/RX/ARP/Modbus/Syslog headroom)
+ *   pool size      = 24 * (1536 + sizeof(NX_PACKET)) bytes
+ *                    The _Static_assert below enforces <= 40960 B at build
+ * time. byte pool      = none. nx_stm32_eth_driver.c never calls
+ * tx_byte_allocate, so no NetX byte pool is created in this increment.
+ */
+#define NX_APP_PACKET_PAYLOAD_SIZE (1536U)
+#define NX_APP_PACKET_COUNT        (24U)
+#define NX_APP_PACKET_POOL_SIZE \
+    ((NX_APP_PACKET_PAYLOAD_SIZE + sizeof(NX_PACKET)) * NX_APP_PACKET_COUNT)
+#define NX_APP_MEMORY_BUDGET_BYTES (40960U)
 
-EventGroupHandle_t        xSyncEventGroup;
-static StaticEventGroup_t xSyncEventGroupBuff;
+_Static_assert(NX_APP_PACKET_POOL_SIZE <= NX_APP_MEMORY_BUDGET_BYTES,
+               "NetX packet pool exceeds the 40 KB budget");
+_Static_assert(NX_APP_PACKET_COUNT >= (ETH_RX_DESC_CNT + 8U),
+               "NetX packet pool must leave headroom above ETH RX descriptors");
 
-/* Static Task Structures */
-static StaticTask_t xMainTaskTCB;
-static StackType_t  xMainTaskStack[MAIN_TASK_STACK_SIZE];
+/*
+ * NetX IP instance sizing. These are ThreadX stacks and NetX caches, NOT part
+ * of the 16 KB packet-pool budget above.
+ *   IP helper thread stack = 3072 B (static bound with _nx_tcp_no_connection_reset
+ *     is 1788 B; 3 KB gives 58.2% utilization / 1284 B margin). The helper
+ *     thread runs driver deferred-event processing and periodic NetX timers.
+ *   IP helper thread priority = 1, outranking Modbus (2) and all other
+ *     application/NetX addon threads.
+ *   ARP cache = 1024 B, per migration plan sec. 3.1 (small single-segment
+ *     LAN). The exact entry count depends on sizeof(NX_ARP), which was not
+ *     verified against the fetched headers.
+ */
+#define NX_APP_IP_THREAD_STACK_SIZE (3072U)
+#define NX_APP_IP_THREAD_PRIORITY   (1U)
+#define NX_APP_ARP_CACHE_SIZE       (1024U)
 
-static StaticTask_t xLogTaskTCB;
-static StackType_t  xLogTaskStack[LOG_TASK_STACK_SIZE];
+/* ========================================================================== */
+/*                 Private Typedefs                                           */
+/* ========================================================================== */
 
-static StaticTask_t xModbusTaskTCB;
-static StackType_t  xModbusTaskStack[MODBUS_TASK_STACK_SIZE];
-
-static StaticTask_t xFotaTaskTCB;
-static StackType_t  xFotaTaskStack[FOTA_TASK_STACK_SIZE];
-
-static StaticTask_t xMonitorTaskTCB;
-static StackType_t  xMonitorTaskStack[MONITOR_TASK_STACK_SIZE];
-
-static StaticTask_t xTcpEchoTaskTCB;
-static StackType_t  xTcpEchoTaskStack[TCP_ECHO_TASK_STACK_SIZE];
-
-static StaticTask_t xLcdManageTaskTCB;
-static StackType_t  xLcdManageTaskStack[LCD_MANAGE_TASK_STACK_SIZE];
-
-/* Task Handles */
-static TaskHandle_t xMainTaskHandle = NULL;
-
-/* FreeRTOS Static Allocation Hooks */
-void vApplicationGetIdleTaskMemory(StaticTask_t** ppxIdleTaskTCBBuffer,
-                                   StackType_t**  ppxIdleTaskStackBuffer,
-                                   uint32_t*      pulIdleTaskStackSize)
+/**
+ * @brief Describes one application thread to be created at startup.
+ */
+typedef struct
 {
-    static StaticTask_t xIdleTaskTCB;
-    static StackType_t  xIdleTaskStack[configMINIMAL_STACK_SIZE];
+    TX_THREAD* tcb;  /**< ThreadX thread control block. */
+    CHAR*      name; /**< Thread name (used for both tx_thread_create and the
+                        failure message). */
+    void (*entry_function)(ULONG);
+    ULONG      stack_size; /**< Thread stack size in bytes. */
+    UINT       priority;   /**< Thread priority. */
+} AppTask_ThreadDef_t;
 
-    *ppxIdleTaskTCBBuffer   = &xIdleTaskTCB;
-    *ppxIdleTaskStackBuffer = xIdleTaskStack;
-    *pulIdleTaskStackSize   = configMINIMAL_STACK_SIZE;
-}
+/* ========================================================================== */
+/*                 Private Function Prototype                                 */
+/* ========================================================================== */
 
-void vApplicationGetTimerTaskMemory(StaticTask_t** ppxTimerTaskTCBBuffer,
-                                    StackType_t**  ppxTimerTaskStackBuffer,
-                                    uint32_t*      pulTimerTaskStackSize)
-{
-    static StaticTask_t xTimerTaskTCB;
-    static StackType_t  xTimerTaskStack[configTIMER_TASK_STACK_DEPTH];
-
-    *ppxTimerTaskTCBBuffer   = &xTimerTaskTCB;
-    *ppxTimerTaskStackBuffer = xTimerTaskStack;
-    *pulTimerTaskStackSize   = configTIMER_TASK_STACK_DEPTH;
-}
-
-/* ==========================================================================
- * Debug/Diagnostic Hooks
- * ========================================================================== */
+static void AppTask_StackErrorHook(TX_THREAD* threadPtr);
 
 /**
  * @brief Crude blocking busy-wait used by the fatal-fault LED indicator.
@@ -123,299 +107,274 @@ void vApplicationGetTimerTaskMemory(StaticTask_t** ppxTimerTaskTCBBuffer,
  *
  * @param loops Number of empty loop iterations to spin.
  */
-static void fatal_fault_busy_wait(volatile uint32_t loops)
-{
-    while (loops > 0U)
-    {
-        loops--;
-    }
-}
-
-/* Approximate busy-wait counts (tuned to the core clock; timing is not
- * critical, the pattern is what identifies the fault). */
-#define FATAL_FAULT_BLINK_ON_LOOPS  (600000U)  /* ~150 ms on  */
-#define FATAL_FAULT_BLINK_OFF_LOOPS (600000U)  /* ~150 ms off */
-#define FATAL_FAULT_BLINK_GAP_LOOPS (4000000U) /* ~1 s pause  */
+static void AppTask_FatalFaultBusyWait(volatile uint32_t loops);
 
 /**
- * @brief Stack Overflow Hook - Called when FreeRTOS detects stack overflow
+ * @brief Allocate a stack from the shared byte pool and create one
+ *        application thread, printing a diagnostic on failure.
  *
- * This hook is called when configCHECK_FOR_STACK_OVERFLOW is enabled and a
- * stack overflow is detected. At this point the task stack is already
- * corrupted, so we must NOT use the logging subsystem (snprintf and friends
- * are stack-heavy and could fault or corrupt memory). Instead we disable
- * interrupts and drive the on-board RED LED in a characteristic pattern —
- * 3 fast blinks then a ~1 s pause, repeating forever — which is documented in
- * the README ("Diagnostic LED Patterns"). See BUG-08 / issue #28.
+ * @param pool Byte pool to allocate the ThreadX-managed stack from.
+ * @param def  Thread definition (TCB, name, entry_function argument).
+ * @return ThreadX status code (TX_SUCCESS on success).
  */
-void vApplicationStackOverflowHook(TaskHandle_t xTask, char* pcTaskName)
-{
-    (void)xTask;
-    (void)pcTaskName;
+static UINT AppTask_CreateThread(TX_BYTE_POOL*              pool,
+                                 const AppTask_ThreadDef_t* def);
 
-    /* Halt immediately: the stack is corrupt, so do nothing stack-heavy. */
-    taskDISABLE_INTERRUPTS();
+/* ========================================================================== */
+/*                 Private Variable Declaration                               */
+/* ========================================================================== */
 
-    /* Defensive: ensure the LED GPIO is configured even if init never ran. */
-    (void)BSP_LED_Init(LED_RED);
-
-    for (;;)
-    {
-        /* 3 fast blinks ... */
-        for (uint32_t blink = 0U; blink < 3U; blink++)
-        {
-            (void)BSP_LED_On(LED_RED);
-            fatal_fault_busy_wait(FATAL_FAULT_BLINK_ON_LOOPS);
-            (void)BSP_LED_Off(LED_RED);
-            fatal_fault_busy_wait(FATAL_FAULT_BLINK_OFF_LOOPS);
-        }
-        /* ... then a long pause, repeat forever. */
-        fatal_fault_busy_wait(FATAL_FAULT_BLINK_GAP_LOOPS);
-    }
-}
-
-/**
- * @brief Malloc Failed Hook - Called when pvPortMalloc fails
- *
- * Note: This project uses static allocation, so this should not be called.
- * If it is called, it indicates a configuration error.
- */
-void vApplicationMallocFailedHook(void)
-{
-    LOG_ERR("");
-    LOG_ERR("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
-    LOG_ERR("!!! MALLOC FAILED !!!");
-    LOG_ERR("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
-    LOG_ERR("FreeRTOS heap allocation failed!");
-    LOG_ERR("This should not happen with static allocation.");
-    LOG_ERR("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
-    LOG_ERR("");
-
-    taskDISABLE_INTERRUPTS();
-    for (;;)
-    {
-        /* Infinite loop */
-    }
-}
-
-/* Idle Hook */
-void vApplicationIdleHook(void) { /* Called when the idle task runs */ }
-
-/* Tick Hook */
-void vApplicationTickHook(void) { /* Called every tick interrupt */ }
-
-/* ==========================================================================
- * LwIP Memory Monitoring
- * ========================================================================== */
-
-#if LWIP_STATS
-/**
- * @brief Print LwIP memory statistics
- *
- * Call this function periodically or when debugging memory issues.
- */
-void print_lwip_memory_stats(void)
-{
-    LOG_INF("=== LwIP Memory Statistics ===");
-
-#if MEM_STATS
-    LOG_INF("Heap Memory:");
-    LOG_INF("  Available: %u bytes", (unsigned int)lwip_stats.mem.avail);
-    LOG_INF("  Used:      %u bytes", (unsigned int)lwip_stats.mem.used);
-    LOG_INF("  Max Used:  %u bytes", (unsigned int)lwip_stats.mem.max);
-    LOG_INF("  Errors:    %u", (unsigned int)lwip_stats.mem.err);
-    if (lwip_stats.mem.err > 0)
-    {
-        LOG_INF("  !!! MEMORY ALLOCATION ERRORS DETECTED !!!");
-    }
+TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
+UCHAR                AppTask_MemoryPool[APPTASK_BYTE_POOL_SIZE];
+/* Set at the top of tx_application_define(), i.e. after ThreadX has run
+ * _tx_timer_initialize(). Gates BSP_TickHook() so the TIM6 ISR never calls
+ * _tx_timer_interrupt() before the ThreadX timer list pointers exist. */
+static volatile uint8_t tx_timer_ready = 0U;
+/* Packet pool control block and its backing memory. 32-byte aligned to match
+ * the ETH DMA / cache-maintenance granularity used by nx_stm32_eth_driver.h. */
+NX_PACKET_POOL NetX_PacketPool0;
+UCHAR          NetX_PacketPoolMemory[NX_APP_PACKET_POOL_SIZE]
+    __attribute__((aligned(32)));
+/* NetX IP instance, its ThreadX-managed helper thread stack, and its ARP
+ * cache memory. Stacks and caches are ULONG arrays for word alignment. */
+NX_IP        NetX_IpInstance;
+static ULONG NetX_IpThreadStack[NX_APP_IP_THREAD_STACK_SIZE / sizeof(ULONG)];
+static ULONG NetX_ArpCacheMemory[NX_APP_ARP_CACHE_SIZE / sizeof(ULONG)];
+#if CMAKE_ENABLE_DHCP
+/* DHCP client control block. Its internal thread stack is part of the struct
+ * (NX_DHCP_THREAD_STACK_SIZE), so no extra memory is allocated here. */
+NX_DHCP NetX_DhcpClient;
 #endif
+TX_BYTE_POOL AppTask_ThreadBytePool0;
+TX_THREAD    AppTask_MainThreadTCB;
+TX_THREAD    AppTask_LogThreadTCB;
+TX_THREAD    AppTask_ModbusThreadTCB;
+TX_THREAD    AppTask_FotaThreadTCB;
+TX_THREAD    AppTask_MonitorThreadTCB;
+TX_THREAD    AppTask_NetworkThreadTCB;
+TX_THREAD    AppTask_LcdManThreadTCB;
 
-#if MEMP_STATS
-    LOG_INF("\nMemory Pools:");
+static const AppTask_ThreadDef_t kAppThreadDefs[] = {
+    {&AppTask_LogThreadTCB, "Log", AppTask_LogThread,
+     APPTASK_LARGE_THREAD_STACK_SIZE, APPTASK_LOG_THREAD_PRIORITY},
+    /* Modbus formats floats via newlib vsnprintf (%.6f); needs headroom. */
+    {&AppTask_ModbusThreadTCB, "Modbus", AppTask_ModbusThread,
+     APPTASK_MODBUS_THREAD_STACK_SIZE, APPTASK_MODBUS_THREAD_PRIORITY},
+    {&AppTask_FotaThreadTCB, "Fota", AppTask_FotaThread,
+     APPTASK_DEFAULT_THREAD_STACK_SIZE, APPTASK_FOTA_THREAD_PRIORITY},
+    {&AppTask_MonitorThreadTCB, "Monitor", AppTask_MonitorThread,
+     APPTASK_MONITOR_THREAD_STACK_SIZE, APPTASK_MONITOR_THREAD_PRIORITY},
+    {&AppTask_NetworkThreadTCB, "Network", AppTask_NetworkThread,
+     APPTASK_LARGE_THREAD_STACK_SIZE, APPTASK_NETWORK_THREAD_PRIORITY},
+    {&AppTask_LcdManThreadTCB, "LCDMan", AppTask_LcdManThread,
+     APPTASK_LARGE_THREAD_STACK_SIZE, APPTASK_LCDMAN_THREAD_PRIORITY},
+};
 
-    /* PBUF pool - check for NULL before accessing */
-    if (lwip_stats.memp[MEMP_PBUF] != NULL)
-    {
-        LOG_INF("  PBUF Pool:");
-        LOG_INF("    Available: %u",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->avail);
-        LOG_INF("    Used:      %u",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->used);
-        LOG_INF("    Max Used:  %u",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->max);
-        LOG_INF("    Errors:    %u",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->err);
-    }
+/* ========================================================================== */
+/*                 Public Functions                                           */
+/* ========================================================================== */
 
-    /* TCP_SEG pool - critical for diagnosing memory leaks with NETCONN_COPY */
-    if (lwip_stats.memp[MEMP_TCP_SEG] != NULL)
-    {
-        LOG_INF("  TCP_SEG Pool:");
-        LOG_INF("    Available: %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_SEG]->avail);
-        LOG_INF("    Used:      %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_SEG]->used);
-        LOG_INF("    Max Used:  %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_SEG]->max);
-        LOG_INF("    Errors:    %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_SEG]->err);
-    }
+void configureTimerForRunTimeStats(void) { /* no config need */ }
 
-    /* TCP PCB pool - check for NULL before accessing */
-    if (lwip_stats.memp[MEMP_TCP_PCB] != NULL)
-    {
-        LOG_INF("  TCP_PCB Pool:");
-        LOG_INF("    Available: %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->avail);
-        LOG_INF("    Used:      %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->used);
-        LOG_INF("    Max Used:  %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->max);
-        LOG_INF("    Errors:    %u",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->err);
-    }
+unsigned long getRunTimeCounterValue(void) { return HAL_GetTick(); }
 
-    /* NETCONN pool - check for NULL before accessing */
-    if (lwip_stats.memp[MEMP_NETCONN] != NULL)
-    {
-        LOG_INF("  NETCONN Pool:");
-        LOG_INF("    Available: %u",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->avail);
-        LOG_INF("    Used:      %u",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->used);
-        LOG_INF("    Max Used:  %u",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->max);
-        LOG_INF("    Errors:    %u",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->err);
-    }
-
-    /* Check for errors - with NULL checks and explicit parentheses (MISRA 12.1)
-     */
-    if (((lwip_stats.memp[MEMP_PBUF] != NULL) &&
-         (lwip_stats.memp[MEMP_PBUF]->err > 0)) ||
-        ((lwip_stats.memp[MEMP_TCP_SEG] != NULL) &&
-         (lwip_stats.memp[MEMP_TCP_SEG]->err > 0)) ||
-        ((lwip_stats.memp[MEMP_TCP_PCB] != NULL) &&
-         (lwip_stats.memp[MEMP_TCP_PCB]->err > 0)) ||
-        ((lwip_stats.memp[MEMP_NETCONN] != NULL) &&
-         (lwip_stats.memp[MEMP_NETCONN]->err > 0)))
-    {
-        LOG_ERR("  !!! MEMORY POOL EXHAUSTION DETECTED !!!");
-    }
-#endif
-
-    LOG_INF("==============================");
-}
-
-/**
- * @brief Check if LwIP memory is critically low
- * @return true if memory is critically low, false otherwise
- */
-bool check_lwip_memory_critical(void)
+void tx_application_define(void* first_unused_memory)
 {
-    bool critical = false;
+    bool   isError = false;
+    UINT   threadxApiStatus;
+    UINT   netxApiStatus;
+    size_t i;
 
-#if MEM_STATS
-    /* Check if heap is more than 90% used */
-    if (lwip_stats.mem.avail > 0)
+    (void)first_unused_memory;
+
+    /* ThreadX timer subsystem is initialized by this point (it runs before
+     * tx_application_define()), so the tick ISR may now drive it. */
+    tx_timer_ready = 1U;
+
+    tx_thread_stack_error_notify(AppTask_StackErrorHook);
+
+    /* Network sync event group: created here (ThreadX-initialized context)
+     * instead of main(), so it is registered in ThreadX's created-object list.
+     * No consumer runs before this function returns. */
+    NetworkSync_Init();
+
+    /* I2C controller mutex: created here (ThreadX-initialized context) for the
+     * same reason. BSP_I2C_Init() performs only the hardware probes, which
+     * do not use the mutex; the first lock is taken by a thread. */
+    BSP_I2C_Controller_MutexInit();
+
+    threadxApiStatus = tx_event_flags_create(&AppTask_TaskInitDoneEvent,
+                                             "Task Init Done Event Group.");
+    isError          = (TX_SUCCESS != threadxApiStatus);
+
+    if (!isError)
     {
-        uint32_t usage_percent =
-            (lwip_stats.mem.used * 100U) / lwip_stats.mem.avail;
-        if (usage_percent > 90U)
+        threadxApiStatus =
+            tx_byte_pool_create(&AppTask_ThreadBytePool0, "byte pool 0",
+                                AppTask_MemoryPool, APPTASK_BYTE_POOL_SIZE);
+        isError = (TX_SUCCESS != threadxApiStatus);
+    }
+
+    if (!isError)
+    {
+        /* NetX Duo core init must run before any NetX object is created. */
+        nx_system_initialize();
+
+        netxApiStatus = nx_packet_pool_create(
+            &NetX_PacketPool0, "NetX Packet Pool", NX_APP_PACKET_PAYLOAD_SIZE,
+            NetX_PacketPoolMemory, (ULONG)NX_APP_PACKET_POOL_SIZE);
+        if (NX_SUCCESS != netxApiStatus)
         {
-            LOG_WRN("WARNING: LwIP heap usage at %u%%",
-                    (unsigned int)usage_percent);
-            critical = true;
+            LOG_ERR("[Main] nx_packet_pool_create failed (status %u)",
+                    (unsigned int)netxApiStatus);
+            isError = true;
         }
     }
 
-    /* Check for allocation errors */
-    if (lwip_stats.mem.err > 0)
+    if (!isError)
     {
-        LOG_ERR("ERROR: LwIP heap allocation errors: %u",
-                (unsigned int)lwip_stats.mem.err);
-        critical = true;
-    }
+#if CMAKE_ENABLE_DHCP
+        /* DHCP: the IP instance starts at 0.0.0.0; DHCP assigns the real
+         * address, mask and gateway after nx_dhcp_start(). */
+        ULONG initial_address = IP_ADDRESS(0, 0, 0, 0);
+        ULONG initial_netmask = IP_ADDRESS(0, 0, 0, 0);
+#else
+        /* Static IP: base address + per-device DEVADDR (0-15). */
+        uint8_t dev_addr = BSP_GetDeviceAddress();
+        ULONG   initial_address =
+            IP_ADDRESS(STATIC_IP_ADDR0, STATIC_IP_ADDR1, STATIC_IP_ADDR2,
+                       (STATIC_IP_ADDR3_BASE + dev_addr));
+        ULONG initial_netmask = IP_ADDRESS(STATIC_NETMASK0, STATIC_NETMASK1,
+                                           STATIC_NETMASK2, STATIC_NETMASK3);
 #endif
 
-#if MEMP_STATS
-    /* Check PBUF pool - with NULL check and explicit parentheses (MISRA 12.1)
-     */
-    if ((lwip_stats.memp[MEMP_PBUF] != NULL) &&
-        (lwip_stats.memp[MEMP_PBUF]->err > 0))
-    {
-        LOG_ERR("ERROR: PBUF pool exhausted %u times",
-                (unsigned int)lwip_stats.memp[MEMP_PBUF]->err);
-        critical = true;
-    }
-
-    /* Check TCP PCB pool - with NULL check and explicit parentheses
-     * (MISRA 12.1) */
-    if ((lwip_stats.memp[MEMP_TCP_PCB] != NULL) &&
-        (lwip_stats.memp[MEMP_TCP_PCB]->err > 0))
-    {
-        LOG_ERR("ERROR: TCP_PCB pool exhausted %u times",
-                (unsigned int)lwip_stats.memp[MEMP_TCP_PCB]->err);
-        critical = true;
-    }
-
-    /* Check NETCONN pool - with NULL check and explicit parentheses
-     * (MISRA 12.1) */
-    if ((lwip_stats.memp[MEMP_NETCONN] != NULL) &&
-        (lwip_stats.memp[MEMP_NETCONN]->err > 0))
-    {
-        LOG_ERR("ERROR: NETCONN pool exhausted %u times",
-                (unsigned int)lwip_stats.memp[MEMP_NETCONN]->err);
-        critical = true;
-    }
-#endif
-
-    return critical;
-}
-#endif /* LWIP_STATS */
-
-/* ==========================================================================
- * Task Stack Monitoring
- * ========================================================================== */
-
-/**
- * @brief Print stack usage for all tasks
- *
- * Uses uxTaskGetStackHighWaterMark to show remaining stack space.
- * Lower values indicate higher stack usage.
- */
-void print_task_stack_usage(void)
-{
-    LOG_INF("=== Task Stack Usage ===");
-    LOG_INF("Task Name       Stack High Water Mark (words)");
-    LOG_INF("------------------------------------------------");
-
-    /* Get stack high water mark for each task */
-    TaskHandle_t task_handles[] = {
-        xMainTaskHandle,
-        /* Add other task handles here if needed */
-    };
-    const char* task_names[] = {
-        "Main",
-    };
-
-    for (size_t i = 0; i < (sizeof(task_handles) / sizeof(task_handles[0]));
-         i++)
-    {
-        if (task_handles[i] != NULL)
+        netxApiStatus = nx_ip_create(
+            &NetX_IpInstance, "Jerry NetX IP Instance", initial_address,
+            initial_netmask, &NetX_PacketPool0, nx_stm32_eth_driver,
+            NetX_IpThreadStack, (ULONG)NX_APP_IP_THREAD_STACK_SIZE,
+            NX_APP_IP_THREAD_PRIORITY);
+        isError = (NX_SUCCESS != netxApiStatus);
+        if (isError)
         {
-            UBaseType_t hwm = uxTaskGetStackHighWaterMark(task_handles[i]);
-            LOG_INF("%-15s %u", task_names[i], (unsigned int)hwm);
+            LOG_ERR("[Main] nx_ip_create failed (status %u)",
+                    (unsigned int)netxApiStatus);
+        }
 
-            /* Warn if stack is getting low (less than 50 words remaining) */
-            if (hwm < 50U)
+#if !CMAKE_ENABLE_DHCP
+        if (!isError)
+        {
+            ULONG gateway = IP_ADDRESS(STATIC_GW_ADDR0, STATIC_GW_ADDR1,
+                                       STATIC_GW_ADDR2, STATIC_GW_ADDR3);
+
+            netxApiStatus =
+                nx_ip_gateway_address_set(&NetX_IpInstance, gateway);
+            isError = (NX_SUCCESS != netxApiStatus);
+            if (isError)
             {
-                LOG_INF("  !!! WARNING: Stack critically low !!!");
+                LOG_ERR("[Main] nx_ip_gateway_address_set failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+#endif
+
+        if (!isError)
+        {
+            netxApiStatus = nx_arp_enable(&NetX_IpInstance, NetX_ArpCacheMemory,
+                                          (ULONG)NX_APP_ARP_CACHE_SIZE);
+            isError       = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_arp_enable failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+        if (!isError)
+        {
+            netxApiStatus = nx_icmp_enable(&NetX_IpInstance);
+            isError       = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_icmp_enable failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+        /* UDP and TCP are needed in both DHCP and static-IP builds (syslog,
+         * Modbus TCP), so these calls live in the common path. */
+        if (!isError)
+        {
+            netxApiStatus = nx_udp_enable(&NetX_IpInstance);
+            isError       = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_udp_enable failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+        if (!isError)
+        {
+            netxApiStatus = nx_tcp_enable(&NetX_IpInstance);
+            isError       = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_tcp_enable failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+#if CMAKE_ENABLE_DHCP
+        if (!isError)
+        {
+            netxApiStatus = nx_dhcp_create(&NetX_DhcpClient, &NetX_IpInstance,
+                                           "Jerry DHCP Client");
+            isError       = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_dhcp_create failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
+        /* nx_dhcp_start() is NOT called here: NetX Duo rejects it outside
+         * thread context (NX_CALLER_ERROR). The Network thread starts DHCP.
+         * DHCP bind is awaited by AppTask_NetworkThread, not here: blocking
+         * init would stall creation of every application thread. */
+        LOG_INF("[Main] NetX IP init done; bind handled by Network thread");
+#endif
+    }
+
+    if (!isError)
+    {
+        for (i = 0U; i < (sizeof(kAppThreadDefs) / sizeof(kAppThreadDefs[0]));
+             i++)
+        {
+            threadxApiStatus = AppTask_CreateThread(&AppTask_ThreadBytePool0,
+                                                    &kAppThreadDefs[i]);
+            if (TX_SUCCESS != threadxApiStatus)
+            {
+                isError = true;
             }
         }
     }
 
-    LOG_INF("================================================");
+    if (!isError)
+    {
+        /* No I2C or LCD calls here. DigitalOutput_Init() takes a timed I2C4
+         * mutex, which fails in this init context (TX_WAIT_ERROR), so it runs
+         * from AppTask_LcdManThread() in thread context instead. This event
+         * still must be set here: every task waits on
+         * APPTASK_ALL_TASK_EVENT_MASK, which includes this bit. */
+        (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
+                                 APPTASK_MAIN_TASK_EVENT_MASK, TX_OR);
+    }
+    else
+    {
+        LOG_ERR(
+            "[Main] tx_application_define failed to fully initialize "
+            "application resources/threads");
+    }
 }
 
 /* Main Entry Point */
@@ -447,8 +406,6 @@ int main(void)
         SCB->VTOR = (uint32_t)ram_vector_table;
     }
 
-    NetworkSync_Init();
-
     /* Initialize Logging */
     AppLog_Init();
 
@@ -460,161 +417,94 @@ int main(void)
     I2C_ScanBus();
 #endif
 
-    xSyncEventGroup = xEventGroupCreateStatic(&xSyncEventGroupBuff);
+    /* Enable the UsageFault exception (Non-secure view). Without USGFAULTENA
+     * a stack-limit fault (STKOF) escalates to HardFault, which is routed to
+     * the Secure side and hides the Non-secure cause. */
+    SCB->SHCSR |= SCB_SHCSR_USGFAULTENA_Msk;
 
-    if (NULL != xSyncEventGroup)
-    {
-        /* Create Main Task */
-        xMainTaskHandle =
-            xTaskCreateStatic(vMainTask, "Main", MAIN_TASK_STACK_SIZE, NULL,
-                              (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                              xMainTaskStack, &xMainTaskTCB);
+    tx_kernel_enter();
 
-        if (NULL != xMainTaskHandle)
-        {
-            /* Start Scheduler */
-            vTaskStartScheduler();
-        }
-    }
-
-    /* Should never reach here - MISRA 15.6 compliant compound statement */
+    /* Should never reach here */
     while (1)
     {
         /* Infinite loop */
     }
     return 0;
 }
+/* ThreadX port timer entry point (not exposed in tx_api.h). */
+extern void _tx_timer_interrupt(void);
 
-/* Main Task */
-void vMainTask(void* pvParameters)
+/* Strong implementation of the BSP tick hook (overrides the HAL TIM6 path).
+   Called from HAL_TIM_PeriodElapsedCallback on every TIM6 period.  */
+void BSP_TickHook(void)
 {
-    (void)pvParameters;
-
-    /* Initialize sub-systems */
-    (void)xTaskCreateStatic(vLoggingTask, "Log", LOG_TASK_STACK_SIZE, NULL,
-                            (UBaseType_t)(tskIDLE_PRIORITY + 1U), xLogTaskStack,
-                            &xLogTaskTCB);
-
-    (void)xTaskCreateStatic(vModbusTask, "Modbus", MODBUS_TASK_STACK_SIZE, NULL,
-                            (UBaseType_t)(tskIDLE_PRIORITY + 2U),
-                            xModbusTaskStack, &xModbusTaskTCB);
-
-    (void)xTaskCreateStatic(vFotaTask, "Fota", FOTA_TASK_STACK_SIZE, NULL,
-                            (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                            xFotaTaskStack, &xFotaTaskTCB);
-
-    (void)xTaskCreateStatic(vMonitorTask, "Monitor", MONITOR_TASK_STACK_SIZE,
-                            NULL, (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                            xMonitorTaskStack, &xMonitorTaskTCB);
-
-    (void)xTaskCreateStatic(vTcpEchoTask, "TcpEcho", TCP_ECHO_TASK_STACK_SIZE,
-                            NULL, (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                            xTcpEchoTaskStack, &xTcpEchoTaskTCB);
-
-    (void)xTaskCreateStatic(vLcdManageTask, "LCDMan",
-                            LCD_MANAGE_TASK_STACK_SIZE, NULL,
-                            (UBaseType_t)(tskIDLE_PRIORITY + 1U),
-                            xLcdManageTaskStack, &xLcdManageTaskTCB);
-
-    xEventGroupSync(xSyncEventGroup, APPTASK_MAIN_TASK_EVENT_MASK,
-                    APPTASK_ALL_TASK_EVENT_MASK, portMAX_DELAY);
-
-    DigitalOutput_Init();
-    DigitalOutput_SyncLcd();
-
-    /* Counter for sub-interval updates (ADC/AO every 3 s = 6 × 500 ms) */
-    uint32_t update_counter = 0U;
-
-    for (;;)
+    /* Ticks arriving before tx_application_define() (i.e. before ThreadX has
+     * initialized its timer list and _tx_timer_current_ptr) are dropped. The
+     * ThreadX timer ISR dereferences _tx_timer_current_ptr unconditionally, so
+     * calling it earlier is a NULL dereference in interrupt context. Nothing
+     * depends on ThreadX time before the kernel starts, so dropping is safe. */
+    if (0U != tx_timer_ready)
     {
-        /* Main loop: 500 ms interval */
-        vTaskDelay(pdMS_TO_TICKS(500));
-
-        /* Digital inputs: every loop (500 ms) */
-        for (uint8_t digitalInputChannelIndex = BSP_GPIODI_INDEX_0;
-             digitalInputChannelIndex <= BSP_GPIODI_INDEX_7;
-             digitalInputChannelIndex++)
-        {
-            uint32_t digitalInputValue;
-            bool     digitalInputStatus;
-
-            if (BSP_GPIODI_Read(digitalInputChannelIndex, &digitalInputValue) ==
-                BSP_OK)
-            {
-                if (digitalInputValue == GPIO_PIN_SET)
-                {
-                    digitalInputStatus = true;
-                }
-                else
-                {
-                    digitalInputStatus = false;
-                }
-                LcdManager_UpdateDigitalInputStatus(digitalInputChannelIndex,
-                                                    digitalInputStatus);
-            }
-        }
-
-        /* RTC time: every loop (500 ms) */
-        App_RTC_TimeTypeDef timeDate;
-        if (RTC_Manager_GetTimeAndDate(&timeDate))
-        {
-            LcdManager_UpdateTime(timeDate.hours, timeDate.minutes,
-                                  timeDate.seconds);
-        }
-
-        /* Analog inputs (ADC) and outputs (AO): every 3 s (6 × 500 ms) */
-        update_counter++;
-        if (update_counter >= 6U)
-        {
-            uint16_t pwm_0_amplitude;
-            uint16_t pwm_1_amplitude;
-
-            update_counter = 0U;
-
-            /* Update analog inputs (ADC) on LCD */
-            if (BSP_ADC1_IsFilterSettled() != 0)
-            {
-                float32_t raw_volts;
-                if (BSP_OK ==
-                    BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A0, &raw_volts))
-                {
-                    LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A0,
-                                                 raw_volts);
-                }
-
-                if (BSP_OK ==
-                    BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A1, &raw_volts))
-                {
-                    LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A1,
-                                                 raw_volts);
-                }
-                if (BSP_OK ==
-                    BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A2, &raw_volts))
-                {
-                    LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A2,
-                                                 raw_volts);
-                }
-                if (BSP_OK ==
-                    BSP_ADC1_GetFilteredValue(BSP_ADC1_CHANNEL_A3, &raw_volts))
-                {
-                    LcdManager_UpdateAnalogInput(BSP_ADC1_CHANNEL_A3,
-                                                 raw_volts);
-                }
-            }
-
-            /* Update analog outputs (PWM duty cycles) on LCD */
-            jerry_device_holding_registers_t* regs =
-                jerry_device_get_holding_registers();
-            RegisterLock_Acquire();
-            pwm_0_amplitude = (uint16_t)regs->pwm_0_amplitude;
-            pwm_1_amplitude = (uint16_t)regs->pwm_1_amplitude;
-            RegisterLock_Release();
-
-            LcdManager_UpdateAnalogOutput(0, pwm_0_amplitude);
-            LcdManager_UpdateAnalogOutput(1, pwm_1_amplitude);
-        }
+        _tx_timer_interrupt();
     }
 }
 
-void          configureTimerForRunTimeStats(void) { /* no config need */ }
-unsigned long getRunTimeCounterValue(void) { return HAL_GetTick(); }
+/* ========================================================================== */
+/*                 Private Functions                                          */
+/* ========================================================================== */
+
+static UINT AppTask_CreateThread(TX_BYTE_POOL*              pool,
+                                 const AppTask_ThreadDef_t* def)
+{
+    UINT  threadxApiStatus;
+    CHAR* pointer = TX_NULL;
+
+    threadxApiStatus =
+        tx_byte_allocate(pool, (VOID**)&pointer, def->stack_size, TX_NO_WAIT);
+
+    if (TX_SUCCESS == threadxApiStatus)
+    {
+        threadxApiStatus = tx_thread_create(
+            def->tcb, def->name, def->entry_function, 0, pointer,
+            def->stack_size, def->priority,
+            def->priority, APPTASK_DEFAULT_TIME_SLICE_TICKS,
+            TX_AUTO_START);
+    }
+
+    if (TX_SUCCESS != threadxApiStatus)
+    {
+        printf("failed to create %s thread\r\n", def->name);
+    }
+
+    return threadxApiStatus;
+}
+
+static void AppTask_StackErrorHook(TX_THREAD* threadPtr)
+{
+    (void)threadPtr;
+
+    /* Defensive: ensure the LED GPIO is configured even if init never ran. */
+    (void)BSP_LED_Init(LED_RED);
+
+    for (;;)
+    {
+        /* 3 fast blinks ... */
+        for (uint32_t blink = 0U; blink < 3U; blink++)
+        {
+            (void)BSP_LED_On(LED_RED);
+            AppTask_FatalFaultBusyWait(FATAL_FAULT_BLINK_ON_LOOPS);
+            (void)BSP_LED_Off(LED_RED);
+            AppTask_FatalFaultBusyWait(FATAL_FAULT_BLINK_OFF_LOOPS);
+        }
+        /* ... then a long pause, repeat forever. */
+        AppTask_FatalFaultBusyWait(FATAL_FAULT_BLINK_GAP_LOOPS);
+    }
+}
+
+static void AppTask_FatalFaultBusyWait(volatile uint32_t loops)
+{
+    while (loops > 0U)
+    {
+        loops--;
+    }
+}

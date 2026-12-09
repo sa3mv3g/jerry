@@ -2,7 +2,7 @@
 # Modbus Library CMakeLists.txt
 # =============================================================================
 # Custom Modbus library supporting RTU, ASCII, and TCP/IP protocols
-# for STM32H563 embedded systems with FreeRTOS and lwIP.
+# for STM32H563 embedded systems.
 #
 # Copyright (c) 2026
 # =============================================================================
@@ -101,23 +101,7 @@ target_compile_options(modbus_stack
         $<$<CONFIG:Release>:-Os>
 )
 
-# -----------------------------------------------------------------------------
-# Dependencies (when building for embedded target)
-# -----------------------------------------------------------------------------
-# Note: These dependencies are optional and only linked when available
-# The library is designed to work standalone for unit testing
-
-# Check if lwIP is available (for TCP support)
-if(TARGET lwip_stack AND MODBUS_ENABLE_TCP)
-    target_link_libraries(modbus_stack
-        PRIVATE
-            lwip_stack
-    )
-    target_compile_definitions(modbus_stack
-        PRIVATE
-            MODBUS_HAS_LWIP=1
-    )
-endif()
+# Transport is provided by the application (NetX Duo), not this library.
 
 # -----------------------------------------------------------------------------
 # Unit Tests (optional)

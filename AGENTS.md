@@ -24,6 +24,7 @@ Agent-facing guide for the Jerry firmware project. Canonical details live in the
 | Lint all | `uv run python tools/build.py lint` |
 | Package (CPack ZIP) | `uv run python tools/build.py package` |
 | Flash | `uv run python tools/build.py flash --profile <profile> [--sn <serial>]` |
+| Stream RTT logs | `uv run python tools/build.py rtt [--profile <profile>] [--sn <serial>] [--output <path>] [--duration <seconds>]` |
 | Build C unit tests | `cmake -S tests/unit -B build_tests && cmake --build build_tests` |
 | Run C unit tests | `./build_tests/modbus_tests` (or `ctest --output-on-failure` in `build_tests/`) |
 | Run Python integration tests | `uv run python -m pytest tests/integration/` |

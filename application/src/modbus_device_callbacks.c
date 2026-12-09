@@ -15,14 +15,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "FreeRTOS.h"
 #include "app_version.h"
 #include "bsp.h"
 #include "digital_output.h"
 #include "jerry_device_registers.h"
 #include "modbus_callbacks.h"
 #include "rtc_manager.h"
-#include "task.h"
+#include "tx_api.h"
 
 /* ==========================================================================
  * Helper Macros
@@ -195,9 +194,9 @@ static void sample_calibrated_into_struct(uint16_t channel, float scale_factor,
 }
 
 /**
- * @brief Update both system tick registers from FreeRTOS tick count
+ * @brief Update both system tick registers from the ThreadX tick count
  *
- * This function reads the current FreeRTOS tick count and updates both
+ * This function reads the current ThreadX tick count and updates both
  * the LOW and HIGH registers atomically. This ensures consistency when
  * either register is read - both will reflect the same tick value.
  *
@@ -205,7 +204,7 @@ static void sample_calibrated_into_struct(uint16_t channel, float scale_factor,
  */
 static void update_system_tick_registers(jerry_device_holding_registers_t *regs)
 {
-    TickType_t ticks       = xTaskGetTickCount();
+    ULONG ticks            = tx_time_get();
     regs->system_tick_low  = (uint16_t)(ticks & 0xFFFFU);
     regs->system_tick_high = (uint16_t)((ticks >> 16U) & 0xFFFFU);
 }

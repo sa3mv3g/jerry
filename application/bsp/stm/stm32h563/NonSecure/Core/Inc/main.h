@@ -49,6 +49,12 @@ extern "C" {
 
 /* USER CODE END Includes */
 
+/* USER CODE BEGIN Tick Hook */
+/* Called from TIM6 period-elapsed callback. Implemented by the application
+   (application/src/main.c) to drive the ThreadX timer. */
+void BSP_TickHook(void);
+/* USER CODE END Tick Hook */
+
 /* Exported types ------------------------------------------------------------*/
 /* USER CODE BEGIN ET */
 extern ADC_HandleTypeDef  hadc1;

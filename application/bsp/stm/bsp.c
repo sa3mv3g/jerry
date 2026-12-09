@@ -53,17 +53,17 @@ static volatile uint32_t adc1_last_error = 0;
 /*============================================================================*/
 
 /** @brief Filter context for all ADC channels */
-static adc_filter_context_t g_adc_filter_ctx;
+static adc_filter_context_t BSP_ADC1_FilterCtx;
 
 /** @brief Filtered output values for all channels (continuously updated) */
-static volatile float32_t g_filtered_values[BSP_ADC1_NUM_CHANNELS];
+static volatile float32_t BSP_ADC1_FilteredValues[BSP_ADC1_NUM_CHANNELS];
 
 /** @brief Sample counter since filter initialization (for settling detection)
  */
-static volatile uint32_t g_filter_sample_count = 0;
+static volatile uint32_t BSP_ADC1_FilterSampleCount = 0;
 
 /** @brief Flag indicating filter subsystem is initialized and running */
-static volatile bool g_filter_initialized = false;
+static volatile bool BSP_ADC1_FilterInitialized = false;
 
 /*============================================================================*/
 /*                     I2C based Digital output                               */
@@ -92,7 +92,7 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 
         /* Continuous filtering: always process samples when filter is
          * initialized */
-        if (g_filter_initialized)
+        if (BSP_ADC1_FilterInitialized)
         {
             /* Convert and filter each channel */
             for (uint8_t ch = 0; ch < BSP_ADC1_NUM_CHANNELS; ch++)
@@ -100,12 +100,12 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
                 float32_t input = (float32_t)adc1_dma_buffer[ch];
 
                 /* Apply 12-stage biquad filter */
-                g_filtered_values[ch] =
-                    adc_filter_process_sample(&g_adc_filter_ctx, ch, input);
+                BSP_ADC1_FilteredValues[ch] =
+                    adc_filter_process_sample(&BSP_ADC1_FilterCtx, ch, input);
             }
 
             /* Increment sample counter (for settling detection) */
-            g_filter_sample_count++;
+            BSP_ADC1_FilterSampleCount++;
         }
     }
 }
@@ -156,6 +156,14 @@ bsp_error_t BSP_Init(void)
     /* Reset of all peripherals, Initializes the Flash interface and the
      * Systick. */
     HAL_Init();
+
+    /* TIM6 drives the ThreadX tick. It must preempt PendSV (ThreadX idles in
+     * PendSV once all threads block), so it needs a higher priority than the
+     * PendSV priority set in tx_initialize_low_level.S (lowest). Priority 5 is
+     * above PendSV and below IWDG (0) / GPDMA ch0-1 (5) and ETH (5)-level
+     * handlers that must not be starved. Must follow HAL_Init(): HAL_InitTick
+     * sets the TIM6 priority to TICK_INT_PRIORITY inside HAL_Init(). */
+    HAL_NVIC_SetPriority(TIM6_IRQn, 5, 0);
 
     BSP_ExternalCircuit_Enable();
 
@@ -552,22 +560,22 @@ bool BSP_ADC1_CheckAndRestart(void)
 
 void BSP_ADC1_FilterInit(void)
 {
-    if (!g_filter_initialized)
+    if (!BSP_ADC1_FilterInitialized)
     {
         /* Initialize the filter context for all channels */
-        adc_filter_init(&g_adc_filter_ctx);
+        adc_filter_init(&BSP_ADC1_FilterCtx);
 
         /* Clear filtered values */
         for (uint8_t ch = 0; ch < BSP_ADC1_NUM_CHANNELS; ch++)
         {
-            g_filtered_values[ch] = 0.0f;
+            BSP_ADC1_FilteredValues[ch] = 0.0f;
         }
 
         /* Reset sample counter */
-        g_filter_sample_count = 0;
+        BSP_ADC1_FilterSampleCount = 0;
 
         /* Mark as initialized - ISR will start processing samples */
-        g_filter_initialized = true;
+        BSP_ADC1_FilterInitialized = true;
     }
 }
 
@@ -581,14 +589,14 @@ bsp_error_t BSP_ADC1_GetFilteredValue(uint8_t channel, float32_t *value)
         ret = BSP_INVALID_ARG;
     }
     /* Check if filter is initialized */
-    else if (!g_filter_initialized)
+    else if (!BSP_ADC1_FilterInitialized)
     {
         ret = BSP_ERROR;
     }
     else
     {
         /* Instant response: just return the current filtered value */
-        *value = g_filtered_values[channel];
+        *value = BSP_ADC1_FilteredValues[channel];
     }
 
     return ret;
@@ -604,7 +612,7 @@ bsp_error_t BSP_ADC1_GetFilteredValuesAll(float32_t *values)
         ret = BSP_INVALID_ARG;
     }
     /* Check if filter is initialized */
-    else if (!g_filter_initialized)
+    else if (!BSP_ADC1_FilterInitialized)
     {
         ret = BSP_ERROR;
     }
@@ -615,7 +623,7 @@ bsp_error_t BSP_ADC1_GetFilteredValuesAll(float32_t *values)
         __disable_irq();
         for (uint8_t ch = 0; ch < BSP_ADC1_NUM_CHANNELS; ch++)
         {
-            values[ch] = g_filtered_values[ch];
+            values[ch] = BSP_ADC1_FilteredValues[ch];
         }
         __enable_irq();
     }
@@ -625,11 +633,14 @@ bsp_error_t BSP_ADC1_GetFilteredValuesAll(float32_t *values)
 
 bool BSP_ADC1_IsFilterSettled(void)
 {
-    return g_filter_initialized &&
-           (g_filter_sample_count >= BSP_ADC1_FILTER_SETTLING_SAMPLES);
+    return BSP_ADC1_FilterInitialized &&
+           (BSP_ADC1_FilterSampleCount >= BSP_ADC1_FILTER_SETTLING_SAMPLES);
 }
 
-uint32_t BSP_ADC1_GetFilterSampleCount(void) { return g_filter_sample_count; }
+uint32_t BSP_ADC1_GetFilterSampleCount(void)
+{
+    return BSP_ADC1_FilterSampleCount;
+}
 
 bsp_error_t BSP_GPIODI_Read(uint32_t channel, uint32_t *pVal)
 {
@@ -728,8 +739,8 @@ bsp_error_t BSP_EEPROM_Read(uint32_t address, eeprom_data_t *pData)
     }
     else
     {
-        BaseType_t lockStatus = BSP_I2C_Controller_MutexLock();
-        if (lockStatus != pdTRUE)
+        UINT lockStatus = BSP_I2C_Controller_MutexLock();
+        if (lockStatus != TX_SUCCESS)
         {
             ret = BSP_BUSY;
         }
@@ -765,7 +776,7 @@ bsp_error_t BSP_EEPROM_Write(uint32_t address, eeprom_data_t *pData)
     }
     else
     {
-        if (BSP_I2C_Controller_MutexLock() != pdTRUE)
+        if (BSP_I2C_Controller_MutexLock() != TX_SUCCESS)
         {
             ret = BSP_BUSY;
         }

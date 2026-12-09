@@ -6,11 +6,16 @@ if(VENDOR STREQUAL "stm" OR "$ENV{VENDOR}" STREQUAL "stm")
                     ${BSP_DIR}/stm/bsp_i2c/bsp_i2c_do/bsp_i2c_do.c
                     ${BSP_DIR}/stm/bsp_i2c/bsp_i2c_lcd/bsp_i2c_lcd.c
                     ${BSP_DIR}/stm/bsp_SinePwm/bsp_sinepwm.c
+                    ${BSP_DIR}/lan8742/lan8742.c
+                    ${BSP_DIR}/stm/nx_port/nx_stm32_eth_driver.c
+                    ${BSP_DIR}/stm/nx_port/lan8742/nx_stm32_phy_driver.c
                     PARENT_SCOPE
     )
 
     set(APP_INCLUDE_DIRECTORIES ${APP_INCLUDE_DIRECTORIES}
                     ${BSP_DIR}/stm/bsp_i2c/
+                    ${BSP_DIR}/lan8742/
+                    ${BSP_DIR}/stm/nx_port/
                     PARENT_SCOPE
     )
 

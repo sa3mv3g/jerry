@@ -111,6 +111,8 @@ void UsageFault_Handler(void)
   /* USER CODE BEGIN UsageFault_IRQn 0 */
   LOG_ERR("!!! UsageFault_Handler !!!");
   LOG_ERR("CFSR=0x%08lX", SCB->CFSR);
+  LOG_ERR("PSP=0x%08lX PSPLIM=0x%08lX MSP=0x%08lX", __get_PSP(),
+          __get_PSPLIM(), __get_MSP());
   /* USER CODE END UsageFault_IRQn 0 */
   while (1)
   {
