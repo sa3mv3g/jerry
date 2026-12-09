@@ -1,11 +1,11 @@
 # Jerry
 
-Jerry is a data acquisition firmware designed for microcontrollers, specifically targeting the STM32H5xxx series. It is built with high reliability and security in mind, utilizing FreeRTOS with static allocation and adhering to strict coding standards.
+Jerry is a data acquisition firmware designed for microcontrollers, specifically targeting the STM32H5xxx series. It is built with high reliability and security in mind, utilizing ThreadX and NetX Duo with static allocation and adhering to strict coding standards.
 
 ## Project Architecture
 
 -   **Firmware**: C and Assembly (No dynamic memory allocation).
--   **OS**: FreeRTOS (Statically allocated).
+-   **OS**: ThreadX (Statically allocated), with NetX Duo networking.
 -   **Build System**: CMake.
 -   **Tooling**: Python scripts managed by `uv`.
 -   **Testing**: Unity (Firmware), Pytest (Tools).
@@ -218,7 +218,7 @@ Jerry includes a custom Modbus library supporting RTU, ASCII, and TCP/IP protoco
 - **Operating Modes**: Slave (Server) and Master (Client)
 - **Function Codes**: FC01-FC06, FC15, FC16 (Read/Write Coils, Discrete Inputs, Holding Registers, Input Registers)
 - **No Dynamic Allocation**: All memory is statically allocated
-- **FreeRTOS Compatible**: Thread-safe design with static allocation
+- **ThreadX Compatible**: Thread-safe design with static allocation
 
 ### Architecture
 
@@ -504,14 +504,14 @@ does **not** depend on the RTOS scheduler or the logging subsystem.
 
 | Condition | RED LED Pattern | Meaning |
 |-----------|-----------------|---------|
-| **Stack overflow** | **3 fast blinks (~150 ms each), then a ~1 s pause, repeating forever** | A FreeRTOS task overflowed its stack (`vApplicationStackOverflowHook`). The system has halted with interrupts disabled. The 3-blink "SOS-style" burst is deliberately distinct from any normal activity blink so the fault is unmistakable. |
+| **Stack overflow** | **3 fast blinks (~150 ms each), then a ~1 s pause, repeating forever** | A ThreadX thread overflowed its stack (reported via `tx_thread_stack_error_notify` → `AppTask_StackErrorHook`). The system has halted with interrupts disabled. The 3-blink "SOS-style" burst is deliberately distinct from any normal activity blink so the fault is unmistakable. |
 
 **What to do when you see the stack-overflow pattern:**
 1. The device has halted and will not recover on its own — a power cycle / reset is required.
-2. The overflow indicates a task's stack is undersized. Increase the relevant `*_TASK_STACK_SIZE`
-   in [`application/src/main.c`](application/src/main.c) and rebuild.
-3. Use `uxTaskGetStackHighWaterMark()` (already wired into the monitor task) to find which task is
-   running low on stack before it overflows.
+2. The overflow indicates a thread's stack is undersized. Increase the stack size passed to the
+   relevant `tx_thread_create()` call and rebuild.
+3. Check the thread's stack usage in a debugger (for example, with the ThreadX thread-info APIs) to
+   find which thread is running low on stack before it overflows.
 
 > **Note:** The pattern is identified by its *cadence* (3 blinks + long pause), not by precise
 > timing. Busy-wait delays are tuned approximately to the core clock.

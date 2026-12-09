@@ -50,8 +50,8 @@ This project will be architected the way below:
 14. shell script should follow [Google Shell Coding style](refs/shell_style_guide.md) 
 15. `pylint` must be use for linting of the python files.
 16. python version must be >=3.10.X (64bits)
-17. `FreeRTOS` must be used as the OS of this `application`. 
-18. `FreeRTOS` must statically allocate all of its object.
+17. `ThreadX` must be used as the OS of this `application`, with `NetX Duo` as the networking stack.
+18. `ThreadX` and `NetX Duo` must statically allocate all of their objects.
 19. In entire `app`, there must be no dynamic memory allocation. 
 20. [Unity for c](https://github.com/ThrowTheSwitch/Unity) must be used as the testing framework for the `app`. 
 22. `pytest` must be used for testing `python tools`.

@@ -75,7 +75,7 @@ endif()
 set(CPACK_PACKAGE_NAME "jerry-firmware")
 set(CPACK_PACKAGE_VENDOR "")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Jerry Data Acquisition Firmware for STM32H563")
-set(CPACK_PACKAGE_DESCRIPTION "Jerry is a data acquisition firmware designed for STM32H5xxx series microcontrollers. It features FreeRTOS with static allocation, Modbus TCP/IP and RTU support, secure boot with TrustZone, and comprehensive I/O capabilities.")
+set(CPACK_PACKAGE_DESCRIPTION "Jerry is a data acquisition firmware designed for STM32H5xxx series microcontrollers. It features ThreadX with static allocation, NetX Duo networking, Modbus TCP/IP and RTU support, secure boot with TrustZone, and comprehensive I/O capabilities.")
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/aics/jerry")
 set(CPACK_PACKAGE_CONTACT "support@aics.com")
 
@@ -253,7 +253,7 @@ set(CPACK_SOURCE_IGNORE_FILES
     "/\\\\.vscode/"
     "\\\\.gitignore"
     "\\\\.gitattributes"
-    "/dependencies/.*/(FreeRTOS|CMSIS|lwip)/"
+    "/dependencies/.*/(threadx|netxduo|CMSIS|lwip)/"
     "__pycache__"
     "\\\\.pyc$"
     "\\\\.elf$"

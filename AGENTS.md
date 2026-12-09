@@ -4,7 +4,7 @@ Agent-facing guide for the Jerry firmware project. Canonical details live in the
 
 ## Repo essentials
 
-- **App:** C + Assembly, FreeRTOS (static allocation), no dynamic memory allocation.
+- **App:** C + Assembly, ThreadX with NetX Duo networking (static allocation), no dynamic memory allocation.
 - **Build:** CMake → Ninja, single entry point `tools/build.py` (run via `uv run python tools/build.py`).
 - **Tools:** Python (>=3.10), `uv`-managed, declared in `pyproject.toml`.
 - **Tests:** Unity (C, `tests/unit/`), pytest + pymodbus (Python, `tests/integration/`).
