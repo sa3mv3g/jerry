@@ -18,8 +18,10 @@ option(CMAKE_ENABLE_MDNS "Enable mDNS responder" ON)
 
 if(CMAKE_ENABLE_DHCP)
     add_compile_definitions(CMAKE_ENABLE_DHCP=1)
+    add_compile_definitions(NX_DHCP_CLIENT_USER_CREATE_PACKET_POOL=1)
     message(STATUS "[Optional Feature] DHCP: ENABLED")
     message(STATUS "  - IP address will be assigned automatically via DHCP")
+    message(STATUS "  - Using application packet pool (4-byte aligned)")
 else()
     add_compile_definitions(CMAKE_ENABLE_DHCP=0)
     message(STATUS "[Optional Feature] DHCP: DISABLED")
@@ -140,10 +142,15 @@ FetchContent_Declare(
 message("fetching netx duo")
 FetchContent_MakeAvailable(FCD_netxduo)
 
+# Apply compiler flags to NetX Duo for Cortex-M33 unaligned access and strict aliasing issues
+target_compile_options(netxduo PRIVATE
+    -fno-strict-aliasing
+    -mno-unaligned-access
+)
+
 message("fetching threadx")
 FetchContent_MakeAvailable(FCD_threadx_kernel)
 FetchContent_GetProperties(FCD_threadx_kernel SOURCE_DIR THREADX_SRC_DIR)
-# Cache the ThreadX source path so child targets (e.g. the Secure image) inherit it.
 set(THREADX_SRC_DIR "${THREADX_SRC_DIR}" CACHE INTERNAL "ThreadX kernel source directory")
 
 message("fetching cmsis")
