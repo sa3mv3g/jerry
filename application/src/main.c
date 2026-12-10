@@ -34,6 +34,8 @@
 #define FATAL_FAULT_BLINK_ON_LOOPS  (600000U)  /* ~150 ms on  */
 #define FATAL_FAULT_BLINK_OFF_LOOPS (600000U)  /* ~150 ms off */
 #define FATAL_FAULT_BLINK_GAP_LOOPS (4000000U) /* ~1 s pause  */
+#define APP_TASK_TX_TIMER_READY     (1U)
+#define APP_TASK_TX_TIMER_NOT_READY (0U)
 
 /*
  * NetX Duo packet pool sizing (40 KB total budget):
@@ -112,26 +114,16 @@ static UINT AppTask_CreateThread(TX_BYTE_POOL*              pool,
 /*                 Private Variable Declaration                               */
 /* ========================================================================== */
 
-TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
-UCHAR                AppTask_MemoryPool[APPTASK_BYTE_POOL_SIZE];
-/* Set at the top of tx_application_define(), i.e. after ThreadX has run
- * _tx_timer_initialize(). Gates BSP_TickHook() so the TIM6 ISR never calls
- * _tx_timer_interrupt() before the ThreadX timer list pointers exist. */
-static volatile uint8_t tx_timer_ready = 0U;
-/* Packet pool control block and its backing memory. 32-byte aligned to match
- * the ETH DMA / cache-maintenance granularity used by nx_stm32_eth_driver.h. */
-NX_PACKET_POOL NetX_PacketPool0;
-UCHAR          NetX_PacketPoolMemory[NX_APP_PACKET_POOL_SIZE]
+UCHAR AppTask_MemoryPool[APPTASK_BYTE_POOL_SIZE] __attribute__((aligned(32)));
+UCHAR NetX_PacketPoolMemory[NX_APP_PACKET_POOL_SIZE]
     __attribute__((aligned(32)));
-/* NetX IP instance, its ThreadX-managed helper thread stack, and its ARP
- * cache memory. Stacks and caches are ULONG arrays for word alignment. */
-NX_IP        NetX_IpInstance;
-static ULONG NetX_IpThreadStack[NX_APP_IP_THREAD_STACK_SIZE / sizeof(ULONG)];
-static ULONG NetX_ArpCacheMemory[NX_APP_ARP_CACHE_SIZE / sizeof(ULONG)];
+static ULONG NetX_IpThreadStack[NX_APP_IP_THREAD_STACK_SIZE / sizeof(ULONG)]
+    __attribute__((aligned(32)));
+static ULONG NetX_ArpCacheMemory[NX_APP_ARP_CACHE_SIZE / sizeof(ULONG)]
+    __attribute__((aligned(32)));
+
 #if CMAKE_ENABLE_DHCP
-/* DHCP client control block. Its internal thread stack is part of the struct
- * (NX_DHCP_THREAD_STACK_SIZE), so no extra memory is allocated here. */
-NX_DHCP NetX_DhcpClient;
+NX_DHCP NetX_DhcpClient __attribute__((aligned(32)));
 #endif
 TX_BYTE_POOL AppTask_ThreadBytePool0;
 TX_THREAD    AppTask_MainThreadTCB;
@@ -142,6 +134,11 @@ TX_THREAD    AppTask_MonitorThreadTCB;
 TX_THREAD    AppTask_NetworkThreadTCB;
 TX_THREAD    AppTask_LcdManThreadTCB;
 
+NX_IP                NetX_IpInstance;
+NX_PACKET_POOL       NetX_PacketPool0;
+TX_EVENT_FLAGS_GROUP AppTask_TaskInitDoneEvent;
+
+static volatile uint8_t AppTask_TxTimerReady      = APP_TASK_TX_TIMER_NOT_READY;
 static const AppTask_ThreadDef_t kAppThreadDefs[] = {
     {&AppTask_LogThreadTCB, "Log", AppTask_LogThread,
      APPTASK_LARGE_THREAD_STACK_SIZE, APPTASK_LOG_THREAD_PRIORITY},
@@ -177,7 +174,7 @@ void tx_application_define(void* first_unused_memory)
 
     /* ThreadX timer subsystem is initialized by this point (it runs before
      * tx_application_define()), so the tick ISR may now drive it. */
-    tx_timer_ready = 1U;
+    AppTask_TxTimerReady = APP_TASK_TX_TIMER_READY;
 
     tx_thread_stack_error_notify(AppTask_StackErrorHook);
 
@@ -325,6 +322,18 @@ void tx_application_define(void* first_unused_memory)
             }
         }
 
+        if (!isError)
+        {
+            netxApiStatus =
+                nx_dhcp_packet_pool_set(&NetX_DhcpClient, &NetX_PacketPool0);
+            isError = (NX_SUCCESS != netxApiStatus);
+            if (isError)
+            {
+                LOG_ERR("[Main] nx_dhcp_packet_pool_set failed (status %u)",
+                        (unsigned int)netxApiStatus);
+            }
+        }
+
         /* nx_dhcp_start() is NOT called here: NetX Duo rejects it outside
          * thread context (NX_CALLER_ERROR). The Network thread starts DHCP.
          * DHCP bind is awaited by AppTask_NetworkThread, not here: blocking
@@ -422,16 +431,9 @@ int main(void)
 /* ThreadX port timer entry point (not exposed in tx_api.h). */
 extern void _tx_timer_interrupt(void);
 
-/* Strong implementation of the BSP tick hook (overrides the HAL TIM6 path).
-   Called from HAL_TIM_PeriodElapsedCallback on every TIM6 period.  */
 void BSP_TickHook(void)
 {
-    /* Ticks arriving before tx_application_define() (i.e. before ThreadX has
-     * initialized its timer list and _tx_timer_current_ptr) are dropped. The
-     * ThreadX timer ISR dereferences _tx_timer_current_ptr unconditionally, so
-     * calling it earlier is a NULL dereference in interrupt context. Nothing
-     * depends on ThreadX time before the kernel starts, so dropping is safe. */
-    if (0U != tx_timer_ready)
+    if (APP_TASK_TX_TIMER_NOT_READY != AppTask_TxTimerReady)
     {
         _tx_timer_interrupt();
     }
