@@ -5,6 +5,8 @@
 
 #include "network_sync.h"
 
+#include <stdint.h>
+
 #include "app_tasks.h"
 
 /* ========================================================================== */
@@ -31,7 +33,8 @@ static TX_EVENT_FLAGS_GROUP NetworkSync_Events;
 
 void NetworkSync_Init(void)
 {
-    (void)tx_event_flags_create(&NetworkSync_Events, "Network Sync Events");
+    char name[] = "Network Sync Events";
+    (void)tx_event_flags_create(&NetworkSync_Events, name);
 }
 
 void NetworkSync_SignalTcpReady(void)

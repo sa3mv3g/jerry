@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "tx_api.h"
+
 /**
  * @brief Display firmware version, build number, and git commit hash on the
  *        LCD as a startup splash screen.
@@ -42,5 +44,6 @@ void LcdManager_UpdateDigitalOutputStatus(uint8_t channel, bool value);
 void LcdManager_UpdateDigitalInputStatus(uint8_t channel, bool value);
 void LcdManager_UpdateAnalogInput(uint8_t channel, float value);
 void LcdManager_UpdateAnalogOutput(uint8_t channel, uint16_t value);
+void LcdManager_IsLcdReady(TX_SEMAPHORE *isLcdReadySem);
 
 #endif  // LCD_MANAGER_H

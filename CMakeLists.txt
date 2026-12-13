@@ -54,6 +54,7 @@ if(UV_FOUND)
     )
 
     add_custom_target(cppcheck
+        COMMAND ${CMAKE_COMMAND} -P ${CPPCHECK_PREPARE_SCRIPT}
         COMMAND cppcheck ${CPPCHECK_CLI_ARGS}
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         COMMENT "Running CppCheck..."

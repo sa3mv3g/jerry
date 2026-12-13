@@ -72,41 +72,37 @@ void DigitalOutput_SyncLcd(void)
 
 bsp_error_t DigitalOutput_SetChannel(uint16_t channel, bool value)
 {
-    if (channel >= DIGITAL_OUTPUT_NUM_CHANNELS)
-    {
-        return BSP_INVALID_ARG;
-    }
+    bsp_error_t err = BSP_OK;
 
-    bsp_error_t err       = BSP_OK;
-    uint16_t    oldShadow = DigitalOutput_Shadow;
-    uint16_t    newShadow = DigitalOutput_Shadow;
-    uint16_t    mask      = BSP_I2CDO_CONSTRUCT_MASK(channel);
-
-    if (value == true)
+    if (channel < DIGITAL_OUTPUT_NUM_CHANNELS)
     {
-        newShadow = newShadow | mask;
-    }
-    else
-    {
-        newShadow = newShadow & (~mask);
-    }
+        uint16_t oldShadow = DigitalOutput_Shadow;
+        uint16_t newShadow = DigitalOutput_Shadow;
+        uint16_t mask      = BSP_I2CDO_CONSTRUCT_MASK(channel);
 
-    if (newShadow != oldShadow)
-    {
-        err = BSP_I2CDO_Write(newShadow);
-
-        if (BSP_OK == err)
+        if (value == true)
         {
-            DigitalOutput_Shadow = newShadow;
-            LcdManager_UpdateDigitalOutputStatus(channel, value);
+            newShadow = newShadow | mask;
         }
         else
         {
+            newShadow = newShadow & (uint16_t)(~mask);
+        }
+
+        if (newShadow != oldShadow)
+        {
+            err = BSP_I2CDO_Write(newShadow);
+
+            if (BSP_OK == err)
+            {
+                DigitalOutput_Shadow = newShadow;
+                LcdManager_UpdateDigitalOutputStatus(channel, value);
+            }
         }
     }
     else
     {
-        /* No change needed, state already matches */
+        err = BSP_INVALID_ARG;
     }
 
     return err;
@@ -114,41 +110,46 @@ bsp_error_t DigitalOutput_SetChannel(uint16_t channel, bool value)
 
 bsp_error_t DigitalOutput_GetChannel(uint16_t channel, bool *value)
 {
-    if (channel >= DIGITAL_OUTPUT_NUM_CHANNELS || value == NULL)
+    bsp_error_t err = BSP_OK;
+
+    if ((channel >= DIGITAL_OUTPUT_NUM_CHANNELS) || (value == NULL))
     {
-        return BSP_INVALID_ARG;
+        err = BSP_INVALID_ARG;
     }
+    else
+    {
+        uint16_t mask = BSP_I2CDO_CONSTRUCT_MASK(channel);
 
-    uint16_t mask = BSP_I2CDO_CONSTRUCT_MASK(channel);
-
-    *value = ((DigitalOutput_Shadow & mask) != 0U);
-
-    return BSP_OK;
+        *value = ((DigitalOutput_Shadow & mask) != 0U);
+    }
+    return err;
 }
 
 bsp_error_t DigitalOutput_ReadHardware(uint16_t channel, bool *value)
 {
-    if (channel >= DIGITAL_OUTPUT_NUM_CHANNELS || value == NULL)
+    bsp_error_t err = BSP_OK;
+
+    if ((channel >= DIGITAL_OUTPUT_NUM_CHANNELS) || (value == NULL))
     {
-        return BSP_INVALID_ARG;
-    }
-
-    bsp_error_t err           = BSP_OK;
-    uint16_t    hardwareState = 0U;
-    uint16_t    mask          = BSP_I2CDO_CONSTRUCT_MASK(channel);
-
-    err = BSP_I2CDO_Read(&hardwareState);
-
-    if (BSP_OK == err)
-    {
-        *value = ((hardwareState & mask) != 0U);
+        err = BSP_INVALID_ARG;
     }
     else
     {
-        LOG_ERR("[DO] ReadHardware channel %d: FAILED (I2C error %d)", channel,
-                (int)err);
-    }
+        uint16_t hardwareState = 0U;
+        uint16_t mask          = BSP_I2CDO_CONSTRUCT_MASK(channel);
 
+        err = BSP_I2CDO_Read(&hardwareState);
+
+        if (BSP_OK == err)
+        {
+            *value = ((hardwareState & mask) != 0U);
+        }
+        else
+        {
+            LOG_ERR("[DO] ReadHardware channel %d: FAILED (I2C error %d)",
+                    channel, (int)err);
+        }
+    }
     return err;
 }
 

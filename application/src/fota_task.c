@@ -26,6 +26,6 @@ void AppTask_FotaThread(ULONG pvParameters)
         /* Check for updates */
         /* Verify signature */
         /* Write to dual bank */
-        tx_thread_sleep(TX_MS_TO_TICKS(5000));
+        (void)tx_thread_sleep(TX_MS_TO_TICKS(5000U));
     }
 }

@@ -103,7 +103,7 @@ typedef int bsp_error_t;
     (1U << BSP_I2CDO_INDEX_D14) /**< Mask for Digital Output 14 */
 #define BSP_I2CDO_MASK_D15 \
     (1U << BSP_I2CDO_INDEX_D15) /**< Mask for Digital Output 15 */
-#define BSP_I2CDO_CONSTRUCT_MASK(x) (1U << (x))
+#define BSP_I2CDO_CONSTRUCT_MASK(x) ((uint16_t)((uint16_t)1U << ((x) & 0x0FU)))
 /** @} */
 
 /**
@@ -404,7 +404,7 @@ uint32_t BSP_ADC1_GetFilterSampleCount(void);
  * @return bsp_error_t: BSP_OK if initialization of all components succeeds,
  * otherwise the error code of the first failing component.
  */
-bsp_error_t BSP_I2C_Init();
+bsp_error_t BSP_I2C_Init(void);
 
 /**
  * @brief Initializes the I2C Digital Output (PCF8574/PCF8574A) subsystem.
@@ -415,7 +415,7 @@ bsp_error_t BSP_I2C_Init();
  * @return bsp_error_t BSP_OK if initialization is successful, otherwise an
  * error code.
  */
-bsp_error_t BSP_I2CDO_init();
+bsp_error_t BSP_I2CDO_init(void);
 
 /**
  * @brief Writes a 16-bit value to the I2C Digital Output expanders.
@@ -485,7 +485,7 @@ uint8_t BSP_GetDeviceAddress(void);
  * @brief  Initializes the LCD I2C target state machine.
  * @return bsp_error_t: BSP_OK upon successful initialization.
  */
-bsp_error_t BSP_I2C_LcdInit();
+bsp_error_t BSP_I2C_LcdInit(void);
 
 /**
  * @brief  Reads data from an I2C slave device.
@@ -581,7 +581,7 @@ bsp_error_t BSP_SinePwm_Init(void);
 bsp_error_t BSP_SinePwm_Update(uint8_t channel, float amplitude,
                                uint16_t phase_deg);
 
-void BSP_ExternalCircuit_Enable();
-void BSP_ExternalCircuit_Disable();
+void BSP_ExternalCircuit_Enable(void);
+void BSP_ExternalCircuit_Disable(void);
 
 #endif  // BSP_H

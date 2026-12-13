@@ -8,9 +8,6 @@
 
 #include "tx_api.h"
 
-#define STR(x)  #x
-#define XSTR(x) STR(x)
-
 #define TX_MS_TO_TICKS(ms) (((ms) * TX_TIMER_TICKS_PER_SECOND) / 1000U)
 
 #define APPTASK_LOGGING_TASK_EVENT_ID   (0U)

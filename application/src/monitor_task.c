@@ -47,13 +47,14 @@ static void print_adc_values(void)
         static char adc_log[128];
         int         offset = 0;
 
-        offset +=
-            snprintf(adc_log + offset, sizeof(adc_log) - offset, "[ADC] ");
-        for (uint8_t ch = 0; ch < BSP_ADC1_NUM_CHANNELS; ch++)
+        offset += snprintf(&adc_log[offset], sizeof(adc_log) - (size_t)offset,
+                           "[ADC] ");
+        for (uint8_t ch = 0U; ch < BSP_ADC1_NUM_CHANNELS; ch++)
         {
             uint32_t mv = (uint32_t)(adc_values[ch]);
-            offset += snprintf(adc_log + offset, sizeof(adc_log) - offset,
-                               "CH%u:%4u ", (unsigned int)ch, (unsigned int)mv);
+            offset +=
+                snprintf(&adc_log[offset], sizeof(adc_log) - (size_t)offset,
+                         "CH%u:%4u ", (unsigned int)ch, (unsigned int)mv);
         }
         LOG_INF("%s", adc_log);
     }
@@ -73,7 +74,7 @@ static void print_digital_inputs(void)
 
     /* Read all digital inputs (for logging only; LCD updates are owned by Main
      * task to avoid lost-update races — see N-01). */
-    for (uint8_t i = 0; i < 8U; i++)
+    for (uint8_t i = 0U; i < 8U; i++)
     {
         if (BSP_GPIODI_Read(i, &di_values[i]) != BSP_OK)
         {
@@ -82,7 +83,7 @@ static void print_digital_inputs(void)
     }
 
     int offset = snprintf(log_buf, sizeof(log_buf), "[DI] ");
-    for (uint8_t i = 0; i < 8U; i++)
+    for (uint8_t i = 0U; i < 8U; i++)
     {
         if (offset < (int)sizeof(log_buf))
         {
@@ -90,13 +91,13 @@ static void print_digital_inputs(void)
             {
                 offset +=
                     snprintf(&log_buf[offset], sizeof(log_buf) - (size_t)offset,
-                             "DI%u=ERR ", i);
+                             "DI%u=ERR ", (unsigned int)i);
             }
             else
             {
-                offset +=
-                    snprintf(&log_buf[offset], sizeof(log_buf) - (size_t)offset,
-                             "DI%u=%u ", i, (unsigned int)di_values[i]);
+                offset += snprintf(&log_buf[offset],
+                                   sizeof(log_buf) - (size_t)offset, "DI%u=%u ",
+                                   (unsigned int)i, (unsigned int)di_values[i]);
             }
         }
     }
@@ -117,7 +118,7 @@ static void update_time_and_ao(void)
                 (unsigned int)timeDate.minutes, (unsigned int)timeDate.seconds);
     }
 
-    jerry_device_holding_registers_t* regs =
+    const jerry_device_holding_registers_t *regs =
         jerry_device_get_holding_registers();
 
     /* Snapshot the shared register fields under the lock (BUG-04). */
@@ -141,7 +142,7 @@ static void update_lcd_inputs(void)
         if (BSP_GPIODI_Read(channel, &digitalInputValue) == BSP_OK)
         {
             LcdManager_UpdateDigitalInputStatus(
-                channel, (digitalInputValue == GPIO_PIN_SET));
+                channel, (digitalInputValue == (uint32_t)GPIO_PIN_SET));
         }
     }
 
@@ -177,7 +178,7 @@ static void update_lcd_analog(void)
         }
     }
 
-    jerry_device_holding_registers_t* regs =
+    const jerry_device_holding_registers_t *regs =
         jerry_device_get_holding_registers();
 
     RegisterLock_Acquire();
@@ -194,10 +195,10 @@ void AppTask_MonitorThread(ULONG pvParameters)
 {
     (void)pvParameters;
 
-    uint32_t stats_counter   = 0;
+    uint32_t stats_counter   = 0U;
     uint32_t diag_tick_count = 0U;
 
-    HAL_IWDG_Refresh(&hiwdg);
+    (void)HAL_IWDG_Refresh(&hiwdg);
 
     ULONG actual_flags = 0UL;
 
@@ -211,7 +212,7 @@ void AppTask_MonitorThread(ULONG pvParameters)
 
     for (;;)
     {
-        HAL_IWDG_Refresh(&hiwdg);
+        (void)HAL_IWDG_Refresh(&hiwdg);
 
         update_lcd_inputs();
         update_lcd_analog();
@@ -228,10 +229,10 @@ void AppTask_MonitorThread(ULONG pvParameters)
             stats_counter++;
             if (stats_counter >= FULL_STATS_INTERVAL_COUNT)
             {
-                stats_counter = 0;
+                stats_counter = 0U;
             }
         }
 
-        tx_thread_sleep(TX_MS_TO_TICKS(LCD_UPDATE_PERIOD_MS));
+        (void)tx_thread_sleep(TX_MS_TO_TICKS(LCD_UPDATE_PERIOD_MS));
     }
 }

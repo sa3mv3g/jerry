@@ -31,6 +31,18 @@ else()
     set(PYTHON_EXECUTABLE "python" CACHE FILEPATH "Python executable for cppcheck addons")
 endif()
 
+# Prepare a Cppcheck-specific compile database where -isystem flags (used by
+# ThreadX's CMake target_include_directories(... SYSTEM ...)) are rewritten to
+# -I, because Cppcheck ignores both -isystem entries in compile_commands.json
+# and CLI -I flags when --project=<compile_commands.json> is used.
+set(CPPCHECK_COMPDB "${CMAKE_BINARY_DIR}/compile_commands_cppcheck.json")
+set(CPPCHECK_PREPARE_SCRIPT "${CMAKE_BINARY_DIR}/prepare_cppcheck_compdb.cmake")
+file(WRITE "${CPPCHECK_PREPARE_SCRIPT}"
+"file(READ \"${CMAKE_BINARY_DIR}/compile_commands.json\" _compdb)
+string(REPLACE \"-isystem \" \"-I\" _compdb \"\${_compdb}\")
+file(WRITE \"${CPPCHECK_COMPDB}\" \"\${_compdb}\")
+")
+
 SET(CPPCHECK_CLI_ARGS
 --enable=all
 --suppress=missingIncludeSystem
@@ -44,9 +56,47 @@ SET(CPPCHECK_CLI_ARGS
 # Suppress all warnings from third-party dependencies (headers still get processed)
 --suppress=*:*/application/dependencies/*
 --suppress=*:*/application/bsp/stm/stm32h563/Drivers/*
+--suppress=*:*/_deps/fcd_threadx_kernel-src/*
+--suppress=*:*/_deps/fcd_threadx_kernel-build/*
+--suppress=*:*/_deps/fcd_netxduo-src/*
+--suppress=*:*/_deps/fcd_netxduo-build/*
+--suppress=*:*/_deps/fcd_cmsis_dsp-src/*
+--suppress=*:*/_deps/fcd_segger_rtt-src/*
+--suppress=*:*/_deps/fcd_cmsis_6-src/*
+
+# Suppress remaining vendor/BSP/generated headers
+--suppress=*:*/application/bsp/stm/*
+--suppress=*:*/application/bsp/lan8742/*
+--suppress=*:*/application/src/generated/*
+
+# Advisory rules that create high noise in embedded/RTOS code
+--suppress=misra-c2012-2.5    # Unused macros (config & register headers)
+--suppress=misra-c2012-8.7    # External linkage used in 1 TU (public APIs, RTOS hooks)
+--suppress=misra-c2012-8.9    # Block scope for static stacks/buffers
+--suppress=misra-c2012-15.5   # Single point of exit (guard returns)
+--suppress=misra-c2012-19.2   # Unions (unpack_float_t, eeprom_data_t)
+--suppress=unusedFunction     # Public APIs & RTOS/HAL hooks (_write, tx_application_define)
+
+# Standard I/O (snprintf) allowed in formatting/logging modules
+--suppress=misra-c2012-21.6:*/application/src/logging.c
+--suppress=misra-c2012-21.6:*/application/src/lcd_manager.c
+--suppress=misra-c2012-21.6:*/application/src/monitor_task.c
+
+# Hardware register / VTOR pointer-to-integer casts in startup
+--suppress=misra-c2012-11.4:*/application/src/main.c
+
+# stdarg.h required for printf-style logging
+--suppress=misra-c2012-17.1:*/application/src/logging.c
+
+# Need union
+--suppress=misra-c2012-19.2:*/application/bsp/bsp.h
+
+# Use ThreadX MISRA mode (sets TX_DISABLE_INLINE) so tx_port.h parses without __GNUC__
+-D__GNUC__
+-DTX_MISRA_ENABLE
 # Include ThreadX user config for proper macro expansion
 --include=${CMAKE_SOURCE_DIR}/application/inc/tx_user.h
---project=${CMAKE_BINARY_DIR}/compile_commands.json
+--project=${CPPCHECK_COMPDB}
 --checkers-report=${CMAKE_BINARY_DIR}/${CPPCHECK_REPORT_FILENAME_NOEXT}_checker_report.txt
 --inconclusive
 )

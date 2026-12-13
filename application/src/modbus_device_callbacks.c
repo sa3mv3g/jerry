@@ -130,7 +130,7 @@ static inline bool range_includes(uint16_t start, uint16_t end, uint16_t lo,
  */
 static void sample_adc_into_struct(uint16_t channel, uint16_t *pStructField)
 {
-    float32_t adcValv = 0;
+    float32_t adcValv = 0.0f;
     if (BSP_ADC1_IsFilterSettled())
     {
         if (BSP_OK != BSP_ADC1_GetFilteredValue(channel, &adcValv))
@@ -170,8 +170,8 @@ static void sample_calibrated_into_struct(uint16_t channel, float scale_factor,
                                           float offset_term, float dead_zone,
                                           float *pCalibratedField)
 {
-    float32_t raw_volts  = 0.0f;
-    float     calibrated = 0.0f;
+    float32_t raw_volts = 0.0f;
+    float     calibrated;
 
     if (BSP_ADC1_IsFilterSettled())
     {
@@ -278,14 +278,11 @@ modbus_exception_t modbus_cb_read_coils(uint16_t start_address,
                                         uint16_t quantity, uint8_t *coil_values)
 {
     jerry_device_coils_t *coils = jerry_device_get_coils();
-    if (quantity == 0)
+    if (quantity == 0U)
     {
         return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
     }
     uint16_t end_address = start_address + quantity - 1U;
-    uint16_t byte_index;
-    uint16_t bit_index;
-    bool     value;
 
     /* Validate address range */
     if (!ADDR_IN_RANGE_FROM_ZERO(start_address, JERRY_DEVICE_COIL_MAX_ADDR) ||
@@ -303,8 +300,10 @@ modbus_exception_t modbus_cb_read_coils(uint16_t start_address,
     /* Read each coil */
     for (uint16_t i = 0U; i < quantity; i++)
     {
-        uint16_t addr = start_address + i;
-        value         = false;
+        uint16_t addr       = start_address + i;
+        uint16_t byte_index = i / 8U;
+        uint16_t bit_index  = i % 8U;
+        bool     value      = false;
 
         switch (addr)
         {
@@ -711,7 +710,7 @@ modbus_exception_t modbus_cb_write_single_coil(uint16_t address, bool value)
             coils->rtc_commit = value;
             if (value)
             {
-                jerry_device_holding_registers_t *hrRegs =
+                const jerry_device_holding_registers_t *hrRegs =
                     jerry_device_get_holding_registers();
                 App_RTC_TimeTypeDef timeDate = {
                     .hours   = (uint8_t)hrRegs->rtc_hour,
@@ -719,20 +718,20 @@ modbus_exception_t modbus_cb_write_single_coil(uint16_t address, bool value)
                     .seconds = (uint8_t)hrRegs->rtc_second,
                     .date    = (uint8_t)hrRegs->rtc_day,
                     .month   = (uint8_t)hrRegs->rtc_month,
-                    .year    = hrRegs->rtc_year >= 2000
-                                   ? (uint8_t)(hrRegs->rtc_year - 2000)
-                                   : 0,
-                    .weekday = 1 /* default weekday */
+                    .year    = ((hrRegs->rtc_year >= 2000U)
+                                    ? (uint8_t)(hrRegs->rtc_year - 2000U)
+                                    : (uint8_t)0U),
+                    .weekday = 1U /* default weekday */
                 };
-                RTC_Manager_SetTimeAndDate(&timeDate);
+                (void)RTC_Manager_SetTimeAndDate(&timeDate);
             }
             break;
         case JERRY_DEVICE_COIL_SNTP_COMMIT:
             coils->sntp_commit = value;
             if (value)
             {
-                eeprom_data_t                     dataToSave;
-                jerry_device_holding_registers_t *hrRegs =
+                eeprom_data_t                           dataToSave;
+                const jerry_device_holding_registers_t *hrRegs =
                     jerry_device_get_holding_registers();
                 uint32_t ip    = hrRegs->sntp_server_ip;
                 dataToSave.u32 = ip;
@@ -770,18 +769,13 @@ modbus_exception_t modbus_cb_write_multiple_coils(uint16_t       start_address,
                                                   uint16_t       quantity,
                                                   const uint8_t *coil_values)
 {
-    modbus_exception_t result;
-    uint16_t           byte_index;
-    uint16_t           bit_index;
-    bool               value;
-
     for (uint16_t i = 0U; i < quantity; i++)
     {
-        byte_index = i / 8U;
-        bit_index  = i % 8U;
-        value      = ((coil_values[byte_index] >> bit_index) & 0x01U) != 0U;
-
-        result = modbus_cb_write_single_coil(start_address + i, value);
+        uint16_t byte_index = i / 8U;
+        uint16_t bit_index  = i % 8U;
+        bool     value = ((coil_values[byte_index] >> bit_index) & 0x01U) != 0U;
+        modbus_exception_t result =
+            modbus_cb_write_single_coil(start_address + i, value);
         if (result != MODBUS_EXCEPTION_NONE)
         {
             return result;
@@ -803,14 +797,11 @@ modbus_exception_t modbus_cb_read_discrete_inputs(uint16_t start_address,
                                                   uint8_t *input_values)
 {
     jerry_device_discrete_inputs_t *inputs = jerry_device_get_discrete_inputs();
-    if (quantity == 0)
+    if (quantity == 0U)
     {
         return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
     }
     uint16_t end_address = start_address + quantity - 1U;
-    uint16_t byte_index;
-    uint16_t bit_index;
-    bool     value;
 
     /* Validate address range */
     if (!ADDR_IN_RANGE_FROM_ZERO(start_address, JERRY_DEVICE_DI_MAX_ADDR) ||
@@ -828,8 +819,10 @@ modbus_exception_t modbus_cb_read_discrete_inputs(uint16_t start_address,
     /* Read each input */
     for (uint16_t i = 0U; i < quantity; i++)
     {
-        uint16_t addr = start_address + i;
-        value         = false;
+        uint16_t addr       = start_address + i;
+        uint16_t byte_index = i / 8U;
+        uint16_t bit_index  = i % 8U;
+        bool     value      = false;
 
         switch (addr)
         {
@@ -1381,61 +1374,97 @@ modbus_exception_t modbus_cb_write_single_register(uint16_t address,
                     err = update_calibration(MODBUS_NVM_ADC_0_SCALE_FACTOR,
                                              regs->adc_0_scale_factor);
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_0_OFFSET_TERM,
                                              regs->adc_0_offset_term);
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_0_DEAD_ZONE,
                                              regs->adc_0_dead_zone);
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_1_SCALE_FACTOR,
                                              (regs->adc_1_scale_factor));
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_1_OFFSET_TERM,
                                              (regs->adc_1_offset_term));
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_1_DEAD_ZONE,
                                              (regs->adc_1_dead_zone));
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_2_SCALE_FACTOR,
                                              (regs->adc_2_scale_factor));
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_2_OFFSET_TERM,
                                              (regs->adc_2_offset_term));
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_2_DEAD_ZONE,
                                              (regs->adc_2_dead_zone));
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_3_SCALE_FACTOR,
                                              (regs->adc_3_scale_factor));
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_3_OFFSET_TERM,
                                              (regs->adc_3_offset_term));
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                     err = update_calibration(MODBUS_NVM_ADC_3_DEAD_ZONE,
                                              (regs->adc_3_dead_zone));
 
-                    if (err != BSP_OK) break;
+                    if (err != BSP_OK)
+                    {
+                        break;
+                    }
 
                 } while (false);
             }
@@ -1642,10 +1671,10 @@ modbus_exception_t modbus_cb_read_input_registers(uint16_t  start_address,
                                                   uint16_t  quantity,
                                                   uint16_t *register_values)
 {
-    jerry_device_input_registers_t   *regs = jerry_device_get_input_registers();
-    jerry_device_holding_registers_t *hrRegs =
+    jerry_device_input_registers_t *regs = jerry_device_get_input_registers();
+    const jerry_device_holding_registers_t *hrRegs =
         jerry_device_get_holding_registers();
-    if (quantity == 0)
+    if (quantity == 0U)
     {
         return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
     }
