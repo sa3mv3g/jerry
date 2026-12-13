@@ -76,9 +76,7 @@ static const char *get_device_description(uint8_t address)
 
 void I2C_ScanBus(void)
 {
-    uint16_t    device_count = 0;
-    bsp_error_t result;
-    const char *device_desc;
+    uint16_t device_count = 0;
 
     LOG_INF("========================================");
     LOG_INF("I2C Bus Scanner");
@@ -89,6 +87,7 @@ void I2C_ScanBus(void)
     /* Scan all valid 7-bit I2C addresses */
     for (uint8_t addr = I2C_SCAN_START_ADDR; addr <= I2C_SCAN_END_ADDR; addr++)
     {
+        bsp_error_t result;
         /* Convert 7-bit address to 8-bit format (left-shifted) */
         uint8_t addr_8bit = addr << 1;
 
@@ -98,7 +97,7 @@ void I2C_ScanBus(void)
         if (result == BSP_OK)
         {
             device_count++;
-            device_desc = get_device_description(addr);
+            const char *device_desc = get_device_description(addr);
 
             if (device_desc != NULL)
             {

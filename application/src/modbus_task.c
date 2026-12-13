@@ -30,10 +30,6 @@
 #include "stm32h5xx_ll_cortex.h"
 #include "tx_api.h"
 
-/* NetX objects created in main.c (tx_application_define). */
-extern NX_IP          NetX_IpInstance;
-extern NX_PACKET_POOL NetX_PacketPool0;
-
 /* ==========================================================================
  * Configuration
  * ========================================================================== */
@@ -75,7 +71,7 @@ extern NX_PACKET_POOL NetX_PacketPool0;
 static NX_TCP_SOCKET s_modbus_socket;
 
 /** True once nx_tcp_socket_create() has succeeded */
-static bool s_socket_created = false;
+static bool s_modbus_socket_created = false;
 
 /** True while the socket is in the listen state on MODBUS_TCP_PORT */
 static bool s_is_listening = false;
@@ -119,10 +115,32 @@ static modbus_error_t modbus_process_request(const uint8_t *request,
                                              uint16_t       request_len,
                                              uint8_t       *response,
                                              uint16_t      *response_len);
-static uint32_t       modbus_write_eeprom(uint16_t             address,
-                                          const uint8_t *const value, size_t len);
-static uint32_t       modbus_read_eeprom(uint16_t address, uint8_t *const value,
-                                         size_t len);
+
+static inline bsp_error_t modbus_eeprom_read(uint16_t addr, uint8_t *buf,
+                                             size_t len)
+{
+    eeprom_data_t data;
+    bsp_error_t   err = BSP_EEPROM_Read(addr, &data);
+    if (err == BSP_OK)
+    {
+        for (size_t i = 0U; i < len; i++)
+        {
+            buf[i] = data.u8[i];
+        }
+    }
+    return err;
+}
+
+static inline bsp_error_t modbus_eeprom_write(uint16_t addr, const uint8_t *buf,
+                                              size_t len)
+{
+    eeprom_data_t data;
+    for (size_t i = 0U; i < len; i++)
+    {
+        data.u8[i] = buf[i];
+    }
+    return BSP_EEPROM_Write(addr, &data);
+}
 
 /* ==========================================================================
  * Public Functions
@@ -145,12 +163,12 @@ void AppTask_ModbusThread(ULONG pvParameters)
     dev_addr         = BSP_GetDeviceAddress();
     s_modbus_unit_id = MODBUS_UNIT_ID_BASE + dev_addr;
 
-    memset(s_modbus_unit_id_string, 0, sizeof(s_modbus_unit_id_string));
-    snprintf(s_modbus_unit_id_string, sizeof(s_modbus_unit_id_string), "%u",
-             s_modbus_unit_id);
+    (void)memset(s_modbus_unit_id_string, 0, sizeof(s_modbus_unit_id_string));
+    (void)snprintf(s_modbus_unit_id_string, sizeof(s_modbus_unit_id_string),
+                   "%u", (unsigned int)s_modbus_unit_id);
 
     LOG_INF("[Modbus] Device address from DEVADDR pins: %u, Unit ID: %u",
-            dev_addr, s_modbus_unit_id);
+            (unsigned int)dev_addr, (unsigned int)s_modbus_unit_id);
 
     /* Initialize register data structures and the mutex guarding them */
     jerry_device_registers_init();
@@ -159,58 +177,53 @@ void AppTask_ModbusThread(ULONG pvParameters)
     hrRegs = jerry_device_get_holding_registers();
     do
     {
-#define BSP_EEPROM_READ(A, B, C) \
-    if (APP_API_STATUS_OK != modbus_read_eeprom(A, B, C)) break;
-#define BSP_EEPROM_WRITE(A, B, C) \
-    if (APP_API_STATUS_OK != modbus_write_eeprom(A, B, C)) break;
-
-        err = modbus_read_eeprom(MODBUS_NVM_ADC_0_SCALE_FACTOR,
+        err = modbus_eeprom_read(MODBUS_NVM_ADC_0_SCALE_FACTOR,
                                  (uint8_t *)&hrRegs->adc_0_scale_factor,
                                  sizeof(float));
-        if (err != APP_API_STATUS_OK)
+        if (err != BSP_OK)
         {
             LOG_INF(
                 "[Modbus] EEPROM uninitialized. Using "
                 "default calibration.");
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_0_SCALE_FACTOR,
-                             (uint8_t *)&hrRegs->adc_0_scale_factor,
-                             sizeof(float));
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_0_OFFSET_TERM,
-                             (uint8_t *)&hrRegs->adc_0_offset_term,
-                             sizeof(float));
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_0_DEAD_ZONE,
-                             (uint8_t *)&hrRegs->adc_0_dead_zone,
-                             sizeof(float));
+            (void)modbus_eeprom_write(
+                MODBUS_NVM_ADC_0_SCALE_FACTOR,
+                (const uint8_t *)&hrRegs->adc_0_scale_factor, sizeof(float));
+            (void)modbus_eeprom_write(
+                MODBUS_NVM_ADC_0_OFFSET_TERM,
+                (const uint8_t *)&hrRegs->adc_0_offset_term, sizeof(float));
+            (void)modbus_eeprom_write(MODBUS_NVM_ADC_0_DEAD_ZONE,
+                                      (const uint8_t *)&hrRegs->adc_0_dead_zone,
+                                      sizeof(float));
 
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_1_SCALE_FACTOR,
-                             (uint8_t *)&hrRegs->adc_1_scale_factor,
-                             sizeof(float));
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_1_OFFSET_TERM,
-                             (uint8_t *)&hrRegs->adc_1_offset_term,
-                             sizeof(float));
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_1_DEAD_ZONE,
-                             (uint8_t *)&hrRegs->adc_1_dead_zone,
-                             sizeof(float));
+            (void)modbus_eeprom_write(
+                MODBUS_NVM_ADC_1_SCALE_FACTOR,
+                (const uint8_t *)&hrRegs->adc_1_scale_factor, sizeof(float));
+            (void)modbus_eeprom_write(
+                MODBUS_NVM_ADC_1_OFFSET_TERM,
+                (const uint8_t *)&hrRegs->adc_1_offset_term, sizeof(float));
+            (void)modbus_eeprom_write(MODBUS_NVM_ADC_1_DEAD_ZONE,
+                                      (const uint8_t *)&hrRegs->adc_1_dead_zone,
+                                      sizeof(float));
 
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_2_SCALE_FACTOR,
-                             (uint8_t *)&hrRegs->adc_2_scale_factor,
-                             sizeof(float));
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_2_OFFSET_TERM,
-                             (uint8_t *)&hrRegs->adc_2_offset_term,
-                             sizeof(float));
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_2_DEAD_ZONE,
-                             (uint8_t *)&hrRegs->adc_2_dead_zone,
-                             sizeof(float));
+            (void)modbus_eeprom_write(
+                MODBUS_NVM_ADC_2_SCALE_FACTOR,
+                (const uint8_t *)&hrRegs->adc_2_scale_factor, sizeof(float));
+            (void)modbus_eeprom_write(
+                MODBUS_NVM_ADC_2_OFFSET_TERM,
+                (const uint8_t *)&hrRegs->adc_2_offset_term, sizeof(float));
+            (void)modbus_eeprom_write(MODBUS_NVM_ADC_2_DEAD_ZONE,
+                                      (const uint8_t *)&hrRegs->adc_2_dead_zone,
+                                      sizeof(float));
 
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_3_SCALE_FACTOR,
-                             (uint8_t *)&hrRegs->adc_3_scale_factor,
-                             sizeof(float));
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_3_OFFSET_TERM,
-                             (uint8_t *)&hrRegs->adc_3_offset_term,
-                             sizeof(float));
-            BSP_EEPROM_WRITE(MODBUS_NVM_ADC_3_DEAD_ZONE,
-                             (uint8_t *)&hrRegs->adc_3_dead_zone,
-                             sizeof(float));
+            (void)modbus_eeprom_write(
+                MODBUS_NVM_ADC_3_SCALE_FACTOR,
+                (const uint8_t *)&hrRegs->adc_3_scale_factor, sizeof(float));
+            (void)modbus_eeprom_write(
+                MODBUS_NVM_ADC_3_OFFSET_TERM,
+                (const uint8_t *)&hrRegs->adc_3_offset_term, sizeof(float));
+            (void)modbus_eeprom_write(MODBUS_NVM_ADC_3_DEAD_ZONE,
+                                      (const uint8_t *)&hrRegs->adc_3_dead_zone,
+                                      sizeof(float));
 
             /* Reset err to OK so we don't print the generic failure message
              * below */
@@ -218,33 +231,44 @@ void AppTask_ModbusThread(ULONG pvParameters)
             break;
         }
 
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_0_OFFSET_TERM,
-                        (uint8_t *)&hrRegs->adc_0_offset_term, sizeof(float));
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_0_DEAD_ZONE,
-                        (uint8_t *)&hrRegs->adc_0_dead_zone, sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_0_OFFSET_TERM,
+                                 (uint8_t *)&hrRegs->adc_0_offset_term,
+                                 sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_0_DEAD_ZONE,
+                                 (uint8_t *)&hrRegs->adc_0_dead_zone,
+                                 sizeof(float));
 
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_1_SCALE_FACTOR,
-                        (uint8_t *)&hrRegs->adc_1_scale_factor, sizeof(float));
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_1_OFFSET_TERM,
-                        (uint8_t *)&hrRegs->adc_1_offset_term, sizeof(float));
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_1_DEAD_ZONE,
-                        (uint8_t *)&hrRegs->adc_1_dead_zone, sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_1_SCALE_FACTOR,
+                                 (uint8_t *)&hrRegs->adc_1_scale_factor,
+                                 sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_1_OFFSET_TERM,
+                                 (uint8_t *)&hrRegs->adc_1_offset_term,
+                                 sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_1_DEAD_ZONE,
+                                 (uint8_t *)&hrRegs->adc_1_dead_zone,
+                                 sizeof(float));
 
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_2_SCALE_FACTOR,
-                        (uint8_t *)&hrRegs->adc_2_scale_factor, sizeof(float));
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_2_OFFSET_TERM,
-                        (uint8_t *)&hrRegs->adc_2_offset_term, sizeof(float));
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_2_DEAD_ZONE,
-                        (uint8_t *)&hrRegs->adc_2_dead_zone, sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_2_SCALE_FACTOR,
+                                 (uint8_t *)&hrRegs->adc_2_scale_factor,
+                                 sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_2_OFFSET_TERM,
+                                 (uint8_t *)&hrRegs->adc_2_offset_term,
+                                 sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_2_DEAD_ZONE,
+                                 (uint8_t *)&hrRegs->adc_2_dead_zone,
+                                 sizeof(float));
 
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_3_SCALE_FACTOR,
-                        (uint8_t *)&hrRegs->adc_3_scale_factor, sizeof(float));
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_3_OFFSET_TERM,
-                        (uint8_t *)&hrRegs->adc_3_offset_term, sizeof(float));
-        BSP_EEPROM_READ(MODBUS_NVM_ADC_3_DEAD_ZONE,
-                        (uint8_t *)&hrRegs->adc_3_dead_zone, sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_3_SCALE_FACTOR,
+                                 (uint8_t *)&hrRegs->adc_3_scale_factor,
+                                 sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_3_OFFSET_TERM,
+                                 (uint8_t *)&hrRegs->adc_3_offset_term,
+                                 sizeof(float));
+        (void)modbus_eeprom_read(MODBUS_NVM_ADC_3_DEAD_ZONE,
+                                 (uint8_t *)&hrRegs->adc_3_dead_zone,
+                                 sizeof(float));
 
-        if (BSP_OK != modbus_read_eeprom(MODBUS_NVM_SNTP_SERVER_IP,
+        if (BSP_OK != modbus_eeprom_read(MODBUS_NVM_SNTP_SERVER_IP,
                                          (uint8_t *)&hrRegs->sntp_server_ip,
                                          sizeof(uint32_t)))
         {
@@ -252,9 +276,6 @@ void AppTask_ModbusThread(ULONG pvParameters)
         }
 
         err = BSP_OK;
-
-#undef BSP_EEPROM_READ
-#undef BSP_EEPROM_WRITE
     } while (0);
 
     if (BSP_OK != err)
@@ -264,8 +285,6 @@ void AppTask_ModbusThread(ULONG pvParameters)
 
     LOG_INF("[Modbus] registers initialized");
 
-    /* Print calibration values in use after EEPROM load (or defaults on virgin
-     * flash) */
     LOG_INF("[Modbus] Calibration values:");
     LOG_INF("[Modbus]   ADC0: scale=%.6f  offset=%.6f  dead_zone=%.6f",
             (double)hrRegs->adc_0_scale_factor,
@@ -280,7 +299,7 @@ void AppTask_ModbusThread(ULONG pvParameters)
             (double)hrRegs->adc_3_scale_factor,
             (double)hrRegs->adc_3_offset_term, (double)hrRegs->adc_3_dead_zone);
 
-    HAL_IWDG_Refresh(&hiwdg);
+    (void)HAL_IWDG_Refresh(&hiwdg);
 
     ULONG actual_flags = 0UL;
 
@@ -292,27 +311,20 @@ void AppTask_ModbusThread(ULONG pvParameters)
 
     LcdManager_UpdateModbusDeviceAddress(s_modbus_unit_id);
 
-    initDigitalOutputCoilsValues = 0x0;
+    initDigitalOutputCoilsValues = 0U;
     if (BSP_OK == BSP_I2CDO_Read(&initDigitalOutputCoilsValues))
     {
-        /*
-         * Corrects endianness issue N-02.
-         * The 16-bit value from the I2C I/O expander is explicitly
-         * unpacked into a 2-byte array to match the Modbus coil packing
-         * order (little-endian: byte 0 = coils 0-7, byte 1 = coils 8-15).
-         * This avoids an undefined-behavior pointer cast and makes the
-         * byte order explicit.
-         */
-        uint8_t coils[2] = {(uint8_t)(initDigitalOutputCoilsValues & 0xFFU),
-                            (uint8_t)(initDigitalOutputCoilsValues >> 8)};
-        modbus_cb_write_multiple_coils(0, 16, coils);
+        const uint8_t coils[2] = {
+            (uint8_t)(initDigitalOutputCoilsValues & 0xFFU),
+            (uint8_t)(initDigitalOutputCoilsValues >> 8U)};
+        (void)modbus_cb_write_multiple_coils(0U, 16U, coils);
     }
 
     /* Wait for network to be enabled */
     do
     {
         isTcpReady = NetworkSync_WaitForTcpReady();
-        HAL_IWDG_Refresh(&hiwdg);
+        (void)HAL_IWDG_Refresh(&hiwdg);
     } while (!isTcpReady);
 
     /* Start the Modbus TCP server */
@@ -321,61 +333,48 @@ void AppTask_ModbusThread(ULONG pvParameters)
     /* Should not reach here */
     for (;;)
     {
-        tx_thread_sleep(TX_MS_TO_TICKS(1000));
+        (void)tx_thread_sleep(TX_MS_TO_TICKS(1000U));
     }
 }
 
-void App_ModbusThread_AbortAllConnections()
+void App_ModbusThread_AbortAllConnections(void)
 {
-    /*
-        PANIC: application is about to reset. This runs from the IWDG
-        early-wakeup interrupt, where NetX Duo calls are not permitted, so it
-        only raises a flag. The Modbus thread observes the flag within
-        MODBUS_RECV_POLL_MS and performs the disconnect in thread context.
-    */
     if (NULL != s_active_socket)
     {
         s_abort_requested = true;
     }
 }
 
-uint8_t App_GetModbusId() { return s_modbus_unit_id; }
-char   *App_GetModbusIdString() { return s_modbus_unit_id_string; }
+uint8_t App_GetModbusId(void) { return s_modbus_unit_id; }
+char   *App_GetModbusIdString(void) { return s_modbus_unit_id_string; }
 
 /* ==========================================================================
  * Private Functions
  * ========================================================================== */
 
-/**
- * @brief Modbus TCP server main thread (native NetX Duo TCP, single client)
- *
- * Sequence: create socket (once) -> listen on MODBUS_TCP_PORT -> accept (1 s
- * timeout, refreshes the watchdog) -> serve the client -> disconnect ->
- * unaccept -> relisten.
- */
 static void modbus_tcp_server_thread(void *arg)
 {
     UINT status;
+    char name[] = "Modbus TCP Socket";
 
     (void)arg;
 
-    /* The socket object is created once and reused for every connection. */
-    while (!s_socket_created)
+    while (!s_modbus_socket_created)
     {
-        status = nx_tcp_socket_create(&NetX_IpInstance, &s_modbus_socket,
-                                      "Modbus TCP Socket", NX_IP_NORMAL,
-                                      NX_FRAGMENT_OKAY, NX_IP_TIME_TO_LIVE,
+        status = nx_tcp_socket_create(&NetX_IpInstance, &s_modbus_socket, name,
+                                      NX_IP_NORMAL, NX_FRAGMENT_OKAY,
+                                      NX_IP_TIME_TO_LIVE,
                                       MODBUS_TCP_WINDOW_SIZE, NX_NULL, NX_NULL);
-        if (NX_SUCCESS == status)
+        if ((UINT)NX_SUCCESS == status)
         {
-            s_socket_created = true;
+            s_modbus_socket_created = true;
         }
         else
         {
             LOG_ERR(
                 "[Modbus] nx_tcp_socket_create failed (%u). Retrying in 5s.",
                 (unsigned int)status);
-            tx_thread_sleep(TX_MS_TO_TICKS(MODBUS_LISTEN_RETRY_MS));
+            (void)tx_thread_sleep(TX_MS_TO_TICKS(MODBUS_LISTEN_RETRY_MS));
         }
     }
 
@@ -386,25 +385,25 @@ static void modbus_tcp_server_thread(void *arg)
             status = nx_tcp_server_socket_listen(
                 &NetX_IpInstance, MODBUS_TCP_PORT, &s_modbus_socket,
                 MODBUS_LISTEN_QUEUE_SIZE, NX_NULL);
-            if (NX_SUCCESS != status)
+            if ((UINT)NX_SUCCESS != status)
             {
                 LOG_ERR(
                     "[Modbus] Failed to listen on port %u (%u). Retrying in "
                     "5s.",
-                    MODBUS_TCP_PORT, (unsigned int)status);
-                HAL_IWDG_Refresh(&hiwdg);
-                tx_thread_sleep(TX_MS_TO_TICKS(MODBUS_LISTEN_RETRY_MS));
+                    (unsigned int)MODBUS_TCP_PORT, (unsigned int)status);
+                (void)HAL_IWDG_Refresh(&hiwdg);
+                (void)tx_thread_sleep(TX_MS_TO_TICKS(MODBUS_LISTEN_RETRY_MS));
                 continue;
             }
             s_is_listening = true;
             LOG_INF("[Modbus] TCP Server listening on port %u",
-                    MODBUS_TCP_PORT);
+                    (unsigned int)MODBUS_TCP_PORT);
         }
 
         status = nx_tcp_server_socket_accept(
             &s_modbus_socket, TX_MS_TO_TICKS(MODBUS_ACCEPT_TIMEOUT_MS));
 
-        if (NX_SUCCESS == status)
+        if ((UINT)NX_SUCCESS == status)
         {
             LOG_INF("[Modbus] New connection accepted");
 
@@ -413,18 +412,14 @@ static void modbus_tcp_server_thread(void *arg)
             modbus_handle_connection(&s_modbus_socket);
             s_active_socket = NULL;
 
-            /* Graceful close; the peer may already have closed, so the
-             * return value is intentionally ignored. */
             (void)nx_tcp_socket_disconnect(
                 &s_modbus_socket, TX_MS_TO_TICKS(MODBUS_CLOSE_TIMEOUT_MS));
             (void)nx_tcp_server_socket_unaccept(&s_modbus_socket);
 
             status = nx_tcp_server_socket_relisten(
                 &NetX_IpInstance, MODBUS_TCP_PORT, &s_modbus_socket);
-            /* NX_CONNECTION_PENDING means a client is already queued on this
-             * socket (documented as a successful status). Keep the listener
-             * armed; the next nx_tcp_server_socket_accept() picks it up. */
-            if ((NX_SUCCESS != status) && (NX_CONNECTION_PENDING != status))
+            if (((UINT)NX_SUCCESS != status) &&
+                ((UINT)NX_CONNECTION_PENDING != status))
             {
                 LOG_ERR("[Modbus] Relisten failed (%u). Re-arming listener.",
                         (unsigned int)status);
@@ -435,51 +430,39 @@ static void modbus_tcp_server_thread(void *arg)
 
             LOG_INF("[Modbus] Connection closed");
         }
-        else if (NX_NOT_LISTEN_STATE == status)
+        else if ((UINT)NX_NOT_LISTEN_STATE == status)
         {
-            /* Listener lost its state: tear it down and re-listen. */
             LOG_ERR("[Modbus] Accept error (%u). Resetting listener.",
                     (unsigned int)status);
             (void)nx_tcp_server_socket_unlisten(&NetX_IpInstance,
                                                 MODBUS_TCP_PORT);
             s_is_listening = false;
         }
-        else if (NX_NOT_CONNECTED == status)
+        else if ((UINT)NX_NOT_CONNECTED == status)
         {
-            /* Accept wait expired with no client: the normal idle path. The
-             * accept call already waited MODBUS_ACCEPT_TIMEOUT_MS, so loop
-             * straight back without the error-retry sleep. */
-            HAL_IWDG_Refresh(&hiwdg);
+            (void)HAL_IWDG_Refresh(&hiwdg);
         }
         else
         {
-            /* Genuine unexpected error. Refresh the watchdog and back off so a
-             * persistent error cannot spin the thread. */
             LOG_ERR("[Modbus] Accept failed (%u). Retrying in 5s.",
                     (unsigned int)status);
-            HAL_IWDG_Refresh(&hiwdg);
-            tx_thread_sleep(TX_MS_TO_TICKS(MODBUS_LISTEN_RETRY_MS));
+            (void)HAL_IWDG_Refresh(&hiwdg);
+            (void)tx_thread_sleep(TX_MS_TO_TICKS(MODBUS_LISTEN_RETRY_MS));
         }
     }
 }
 
-/**
- * @brief Handle a single Modbus TCP connection
- *
- * Receives NX_PACKET chains, copies them into s_rx_buffer, processes every
- * complete ADU and sends each response. Returns when the peer closes, the
- * connection goes idle for MODBUS_RECV_TIMEOUT_MS, or a send fails.
- */
 static void modbus_handle_connection(NX_TCP_SOCKET *socket_ptr)
 {
-    NX_PACKET *packet_ptr = NULL;
-    UINT       status;
-    uint16_t   total_len = 0U;
-    uint32_t   idle_time = 0U;
+    uint16_t total_len = 0U;
+    uint32_t idle_time = 0U;
 
     while (1)
     {
-        HAL_IWDG_Refresh(&hiwdg);
+        NX_PACKET *packet_ptr = NULL;
+        UINT       status;
+
+        (void)HAL_IWDG_Refresh(&hiwdg);
 
         if (s_abort_requested)
         {
@@ -491,12 +474,12 @@ static void modbus_handle_connection(NX_TCP_SOCKET *socket_ptr)
         status = nx_tcp_socket_receive(socket_ptr, &packet_ptr,
                                        TX_MS_TO_TICKS(MODBUS_RECV_POLL_MS));
 
-        if (NX_SUCCESS == status)
+        if ((UINT)NX_SUCCESS == status)
         {
             ULONG packet_len = 0UL;
             ULONG copied     = 0UL;
 
-            idle_time = 0U; /* Reset idle time */
+            idle_time = 0U;
 
             if (NULL == packet_ptr)
             {
@@ -506,23 +489,20 @@ static void modbus_handle_connection(NX_TCP_SOCKET *socket_ptr)
 
             (void)nx_packet_length_get(packet_ptr, &packet_len);
 
-            /* Overflow check against the full receive buffer before copying.
-             * The whole chain is copied by nx_packet_data_retrieve(). */
             if (((ULONG)total_len + packet_len) > (ULONG)sizeof(s_rx_buffer))
             {
                 LOG_ERR(
                     "[Modbus] RX buffer overflow. Dropping oversized "
                     "frame.");
-                total_len = 0U; /* Reset for next frame */
-                nx_packet_release(packet_ptr);
+                total_len = 0U;
+                (void)nx_packet_release(packet_ptr);
                 continue;
             }
 
             status = nx_packet_data_retrieve(packet_ptr,
                                              &s_rx_buffer[total_len], &copied);
-            /* Ownership: the packet is released here, after the copy. */
-            nx_packet_release(packet_ptr);
-            if (NX_SUCCESS != status)
+            (void)nx_packet_release(packet_ptr);
+            if ((UINT)NX_SUCCESS != status)
             {
                 LOG_ERR("[Modbus]: Packet retrieve error: %u",
                         (unsigned int)status);
@@ -533,19 +513,18 @@ static void modbus_handle_connection(NX_TCP_SOCKET *socket_ptr)
             total_len = (uint16_t)(total_len + (uint16_t)copied);
 
             status = modbus_process_rx_buffer(socket_ptr, &total_len);
-            if (NX_SUCCESS != status)
+            if ((UINT)NX_SUCCESS != status)
             {
-                break; /* Send failed: close the connection */
+                break;
             }
         }
-        else if (NX_NOT_CONNECTED == status)
+        else if ((UINT)NX_NOT_CONNECTED == status)
         {
             LOG_INF("[Modbus] Connection closed by peer.");
             break;
         }
         else
         {
-            /* Receive wait expired without data (expected when idle). */
             idle_time += MODBUS_RECV_POLL_MS;
             if (idle_time >= MODBUS_RECV_TIMEOUT_MS)
             {
@@ -554,7 +533,7 @@ static void modbus_handle_connection(NX_TCP_SOCKET *socket_ptr)
                     LOG_WRN(
                         "[Modbus] Discarding partial frame on timeout (%u "
                         "bytes)",
-                        total_len);
+                        (unsigned int)total_len);
                     total_len = 0U;
                 }
 
@@ -565,18 +544,10 @@ static void modbus_handle_connection(NX_TCP_SOCKET *socket_ptr)
     }
 }
 
-/**
- * @brief Process every complete ADU in s_rx_buffer and send the responses
- *
- * @param[in]     socket_ptr  Connected socket to reply on
- * @param[in,out] total_len_ptr Bytes currently held in s_rx_buffer; updated
- *                              to the number of unprocessed (partial) bytes
- * @return NX_SUCCESS, or the NetX status of a failed send
- */
 static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
                                      uint16_t      *total_len_ptr)
 {
-    UINT status = NX_SUCCESS;
+    UINT status = (UINT)NX_SUCCESS;
 
     while (*total_len_ptr >= 6U)
     {
@@ -586,14 +557,14 @@ static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
         if (expected_len > sizeof(s_rx_buffer))
         {
             LOG_ERR("[Modbus] Expected length %u exceeds max %u. Dropping.",
-                    expected_len, (unsigned int)sizeof(s_rx_buffer));
+                    (unsigned int)expected_len,
+                    (unsigned int)sizeof(s_rx_buffer));
             *total_len_ptr = 0U;
             break;
         }
 
         if (*total_len_ptr < expected_len)
         {
-            /* Incomplete frame: wait for more data */
             break;
         }
 
@@ -607,7 +578,7 @@ static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
         {
             status =
                 modbus_send_response(socket_ptr, s_tx_buffer, response_len);
-            if (NX_SUCCESS != status)
+            if ((UINT)NX_SUCCESS != status)
             {
                 LOG_ERR("[Modbus]: Send error: %u", (unsigned int)status);
                 *total_len_ptr = 0U;
@@ -618,17 +589,19 @@ static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
         {
             LOG_ERR("[Modbus]: Process error: %d", (int)modbus_err);
         }
+        else
+        {
+            /* no action */
+        }
 
-        /* Handle remaining bytes (pipelined ADUs) */
         if (*total_len_ptr > expected_len)
         {
             uint16_t remaining = (uint16_t)(*total_len_ptr - expected_len);
-            memmove(s_rx_buffer, &s_rx_buffer[expected_len], remaining);
+            (void)memmove(s_rx_buffer, &s_rx_buffer[expected_len], remaining);
             *total_len_ptr = remaining;
         }
         else
         {
-            /* Reset for next frame */
             *total_len_ptr = 0U;
         }
     }
@@ -636,14 +609,6 @@ static UINT modbus_process_rx_buffer(NX_TCP_SOCKET *socket_ptr,
     return status;
 }
 
-/**
- * @brief Send one response ADU on the connected socket
- *
- * Copies the bytes into a TCP packet from NetX_PacketPool0 and hands it to
- * nx_tcp_socket_send(). Ownership: NetX takes the packet only on NX_SUCCESS
- * (the send macro NULLs packet_ptr in that case). On any failure the packet
- * is still owned here and is released, otherwise the 9-packet pool leaks.
- */
 static UINT modbus_send_response(NX_TCP_SOCKET *socket_ptr, const uint8_t *data,
                                  uint16_t len)
 {
@@ -652,26 +617,25 @@ static UINT modbus_send_response(NX_TCP_SOCKET *socket_ptr, const uint8_t *data,
 
     status = nx_packet_allocate(&NetX_PacketPool0, &packet_ptr, NX_TCP_PACKET,
                                 TX_MS_TO_TICKS(MODBUS_PACKET_WAIT_MS));
-    if (NX_SUCCESS != status)
+    if ((UINT)NX_SUCCESS != status)
     {
         return status;
     }
 
+    // cppcheck-suppress misra-c2012-11.8
     status = nx_packet_data_append(packet_ptr, (VOID *)data, (ULONG)len,
                                    &NetX_PacketPool0,
                                    TX_MS_TO_TICKS(MODBUS_PACKET_WAIT_MS));
-    if (NX_SUCCESS != status)
+    if ((UINT)NX_SUCCESS != status)
     {
-        nx_packet_release(packet_ptr);
+        (void)nx_packet_release(packet_ptr);
         return status;
     }
 
     status = nx_tcp_socket_send(socket_ptr, packet_ptr,
                                 TX_MS_TO_TICKS(MODBUS_PACKET_WAIT_MS));
-    if (NX_SUCCESS != status)
+    if ((UINT)NX_SUCCESS != status)
     {
-        /* Ownership was not transferred; release to return it to the pool.
-         * packet_ptr is NULL only after a successful send, so guard on it. */
         if (NULL != packet_ptr)
         {
             (void)nx_packet_release(packet_ptr);
@@ -683,25 +647,17 @@ static UINT modbus_send_response(NX_TCP_SOCKET *socket_ptr, const uint8_t *data,
     return status;
 }
 
-/**
- * @brief Process a Modbus TCP request and generate response
- */
 static modbus_error_t modbus_process_request(const uint8_t *request,
                                              uint16_t       request_len,
                                              uint8_t       *response,
                                              uint16_t      *response_len)
 {
-    /* These static variables are used to avoid large stack allocations. This is
-     * only safe because the server is single-threaded and handles one
-     * connection at a time. If multi-threaded connection handling is added,
-     * these must be allocated per-connection. */
     static modbus_adu_t request_adu;
     static modbus_adu_t response_adu;
     static modbus_pdu_t response_pdu;
     modbus_error_t      err;
     modbus_exception_t  exception = MODBUS_EXCEPTION_NONE;
 
-    /* Parse the TCP frame */
     err = modbus_tcp_parse_frame(request, request_len, &request_adu);
     if (err != MODBUS_OK)
     {
@@ -709,23 +665,17 @@ static modbus_error_t modbus_process_request(const uint8_t *request,
         return err;
     }
 
-    /* Check unit ID (0 = broadcast, or match our ID) */
     if ((request_adu.unit_id != 0U) &&
         (request_adu.unit_id != s_modbus_unit_id))
     {
-        /* Not for us - silently ignore (no response per Modbus spec) */
         *response_len = 0U;
         return MODBUS_OK;
     }
 
-    /* Initialize response PDU */
     (void)memset(&response_pdu, 0, sizeof(response_pdu));
 
-    /* Guard all shared register access performed by the callbacks below
-     * (BUG-04). The lock is released on every exit path from here on. */
     RegisterLock_Acquire();
 
-    /* Process based on function code */
     switch (request_adu.pdu.function_code)
     {
         case MODBUS_FC_READ_COILS:
@@ -906,14 +856,12 @@ static modbus_error_t modbus_process_request(const uint8_t *request,
             break;
     }
 
-    /* Build exception response if needed */
     if (exception != MODBUS_EXCEPTION_NONE)
     {
         err = modbus_pdu_encode_exception(
             &response_pdu, request_adu.pdu.function_code, exception);
     }
 
-    /* Done touching shared register data — release the lock. */
     RegisterLock_Release();
 
     if (err != MODBUS_OK)
@@ -921,79 +869,13 @@ static modbus_error_t modbus_process_request(const uint8_t *request,
         return err;
     }
 
-    /* Build response ADU */
     response_adu.transaction_id = request_adu.transaction_id;
     response_adu.protocol_id    = 0U;
     response_adu.unit_id        = s_modbus_unit_id;
     response_adu.pdu            = response_pdu;
 
-    /* Build TCP frame */
     err = modbus_tcp_build_frame(&response_adu, response,
                                  MODBUS_TCP_MAX_ADU_SIZE, response_len);
 
     return err;
-}
-
-static uint32_t modbus_write_eeprom(uint16_t             address,
-                                    const uint8_t *const value, size_t len)
-{
-    uint32_t      ret = APP_API_STATUS_OK;
-    bsp_error_t   err;
-    eeprom_data_t data;
-    size_t        i;
-
-    if ((len > sizeof(data.u8)) || (value == NULL))
-    {
-        ret = APP_API_STATUS_ERROR;
-    }
-    else
-    {
-        /* MISRA prefers avoiding memcpy for critical systems to prevent
-           unbounded memory access. Using a loop is more predictable. */
-        for (i = 0U; i < len; i++)
-        {
-            data.u8[i] = value[i];
-        }
-
-        err = BSP_EEPROM_Write(address, &data);
-
-        if (err != BSP_OK)
-        {
-            ret = APP_API_STATUS_ERROR;
-        }
-    }
-
-    return ret;
-}
-
-static uint32_t modbus_read_eeprom(uint16_t address, uint8_t *const value,
-                                   size_t len)
-{
-    uint32_t      ret = APP_API_STATUS_OK;
-    bsp_error_t   err;
-    eeprom_data_t data;
-    size_t        i;
-
-    if (((len > sizeof(data.u8)) || (value == NULL)))
-    {
-        ret = APP_API_STATUS_ERROR;
-    }
-    else
-    {
-        err = BSP_EEPROM_Read(address, &data);
-
-        if (err == BSP_OK)
-        {
-            for (i = 0U; i < len; i++)
-            {
-                value[i] = data.u8[i];
-            }
-        }
-        else
-        {
-            ret = APP_API_STATUS_ERROR;
-        }
-    }
-
-    return ret;
 }

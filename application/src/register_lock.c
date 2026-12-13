@@ -6,6 +6,7 @@
 #include "register_lock.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "app_log.h"
 #include "tx_api.h"
@@ -18,10 +19,10 @@ static bool s_register_mutex_ready = false;
 
 void RegisterLock_Init(void)
 {
+    char name[] = "register_lock";
     /* Static allocation; safe to call before threads start. */
     s_register_mutex_ready =
-        (tx_mutex_create(&s_register_mutex, "register_lock", TX_INHERIT) ==
-         TX_SUCCESS);
+        (tx_mutex_create(&s_register_mutex, name, TX_INHERIT) == TX_SUCCESS);
     if (!s_register_mutex_ready)
     {
         /* Surface the failure: register access will be unprotected. */

@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "app_log.h"
+#include "app_main.h"
 #include "app_tasks.h"
 #include "bsp.h"
 #include "jerry_device_registers.h"
@@ -55,10 +56,6 @@
 /*                 Private Variable Declaration                               */
 /* ========================================================================== */
 
-/* IP instance and DHCP client are created in tx_application_define()
- * (main.c). They are referenced here, not redefined. */
-extern NX_IP          NetX_IpInstance;
-extern NX_PACKET_POOL NetX_PacketPool0;
 #if CMAKE_ENABLE_DHCP
 extern NX_DHCP NetX_DhcpClient;
 #endif
@@ -114,10 +111,10 @@ static VOID NetworkSntp_TimeUpdate(NX_SNTP_TIME_MESSAGE* time_update_ptr,
  */
 static void NetworkSntp_Start(void)
 {
-    UINT                              status;
-    jerry_device_holding_registers_t* hrRegs;
-    uint32_t                          sntp_ip;
-    ULONG                             server_ip;
+    UINT                                    status;
+    const jerry_device_holding_registers_t* hrRegs;
+    uint32_t                                sntp_ip;
+    ULONG                                   server_ip;
 
     hrRegs  = jerry_device_get_holding_registers();
     sntp_ip = hrRegs->sntp_server_ip;
@@ -133,7 +130,7 @@ static void NetworkSntp_Start(void)
     status =
         nx_sntp_client_create(&NetworkSntpClient, &NetX_IpInstance, 0U,
                               &NetX_PacketPool0, NX_NULL, NX_NULL, NX_NULL);
-    if (NX_SUCCESS != status)
+    if ((UINT)NX_SUCCESS != status)
     {
         LOG_ERR("[Network] nx_sntp_client_create failed (status %u)",
                 (unsigned int)status);
@@ -141,7 +138,7 @@ static void NetworkSntp_Start(void)
     }
 
     status = nx_sntp_client_initialize_unicast(&NetworkSntpClient, server_ip);
-    if (NX_SUCCESS != status)
+    if ((UINT)NX_SUCCESS != status)
     {
         LOG_ERR(
             "[Network] nx_sntp_client_initialize_unicast failed "
@@ -153,7 +150,7 @@ static void NetworkSntp_Start(void)
 
     status = nx_sntp_client_set_time_update_notify(&NetworkSntpClient,
                                                    NetworkSntp_TimeUpdate);
-    if (NX_SUCCESS != status)
+    if ((UINT)NX_SUCCESS != status)
     {
         LOG_ERR(
             "[Network] nx_sntp_client_set_time_update_notify failed "
@@ -164,7 +161,7 @@ static void NetworkSntp_Start(void)
     }
 
     status = nx_sntp_client_run_unicast(&NetworkSntpClient);
-    if (NX_SUCCESS != status)
+    if ((UINT)NX_SUCCESS != status)
     {
         LOG_ERR("[Network] nx_sntp_client_run_unicast failed (status %u)",
                 (unsigned int)status);
@@ -186,18 +183,19 @@ static UINT NetworkMdns_Register(void)
     UINT status;
 
     status = nx_mdns_enable(&NetworkMdns, 0U);
-    if (NX_MDNS_SUCCESS != status)
+    if ((UINT)NX_MDNS_SUCCESS != status)
     {
         LOG_ERR("[Network] nx_mdns_enable failed (status %u)",
                 (unsigned int)status);
         return status;
     }
 
+    // cppcheck-suppress misra-c2012-11.8
     status = nx_mdns_service_add(&NetworkMdns, (UCHAR*)NetworkMdnsHostname,
                                  (UCHAR*)NETWORK_MDNS_SERVICE_TYPE, NX_NULL,
                                  NX_NULL, NETWORK_MDNS_TTL, 0U, 0U,
-                                 NETWORK_MDNS_PORT, NX_TRUE, 0U);
-    if (NX_MDNS_SUCCESS != status)
+                                 NETWORK_MDNS_PORT, (UINT)NX_TRUE, 0U);
+    if ((UINT)NX_MDNS_SUCCESS != status)
     {
         LOG_ERR("[Network] nx_mdns_service_add failed (status %u)",
                 (unsigned int)status);
@@ -207,7 +205,7 @@ static UINT NetworkMdns_Register(void)
 
     NetworkMdnsRunning = true;
     LOG_INF("[Network] mDNS service registered: %s", NetworkMdnsHostname);
-    return NX_MDNS_SUCCESS;
+    return (UINT)NX_MDNS_SUCCESS;
 }
 
 /**
@@ -234,7 +232,7 @@ static void NetworkMdns_Start(void)
                             (UCHAR*)NetworkMdnsHostname, NetworkMdnsLocalCache,
                             sizeof(NetworkMdnsLocalCache), NetworkMdnsPeerCache,
                             sizeof(NetworkMdnsPeerCache), NX_NULL);
-    if (NX_MDNS_SUCCESS != status)
+    if ((UINT)NX_MDNS_SUCCESS != status)
     {
         LOG_ERR("[Network] nx_mdns_create failed (status %u)",
                 (unsigned int)status);
@@ -256,6 +254,7 @@ static void NetworkMdns_Stop(void)
         return;
     }
 
+    // cppcheck-suppress misra-c2012-11.8
     (void)nx_mdns_service_delete(&NetworkMdns, (UCHAR*)NetworkMdnsHostname,
                                  (UCHAR*)NETWORK_MDNS_SERVICE_TYPE, NX_NULL);
     (void)nx_mdns_disable(&NetworkMdns, 0U);
@@ -273,9 +272,9 @@ static void NetworkMdns_Update(void)
     ULONG actual_status = 0UL;
     bool  link_up;
 
-    link_up =
-        (NX_SUCCESS == nx_ip_status_check(&NetX_IpInstance, NX_IP_LINK_ENABLED,
-                                          &actual_status, TX_NO_WAIT));
+    link_up = ((UINT)NX_SUCCESS ==
+               nx_ip_status_check(&NetX_IpInstance, NX_IP_LINK_ENABLED,
+                                  &actual_status, TX_NO_WAIT));
     if (link_up == NetworkMdnsLinkUp)
     {
         return;
@@ -289,6 +288,10 @@ static void NetworkMdns_Update(void)
     else if (NetworkMdnsCreated && !NetworkMdnsRunning)
     {
         (void)NetworkMdns_Register();
+    }
+    else
+    {
+        /* no action */
     }
 }
 #endif
@@ -310,10 +313,8 @@ void AppTask_NetworkThread(ULONG pvParameters)
     LOG_INF("[Network] thread started");
 
 #if CMAKE_ENABLE_DHCP
-    /* nx_dhcp_start() must run in thread context (NetX Duo rejects it from
-     * tx_application_define). This thread owns the DHCP client lifecycle. */
     netxApiStatus = nx_dhcp_start(&NetX_DhcpClient);
-    if (NX_SUCCESS != netxApiStatus)
+    if ((UINT)NX_SUCCESS != netxApiStatus)
     {
         LOG_ERR("[Network] nx_dhcp_start failed (status %u)",
                 (unsigned int)netxApiStatus);
@@ -321,24 +322,20 @@ void AppTask_NetworkThread(ULONG pvParameters)
 
     LOG_INF("[Network] waiting for DHCP bind...");
 
-    /* Poll for the DHCP-assigned address. This runs in a dedicated thread, so
-     * a slow or absent DHCP server blocks only this thread, not init. */
     while (!bound)
     {
-        HAL_IWDG_Refresh(&hiwdg);
+        (void)HAL_IWDG_Refresh(&hiwdg);
         netxApiStatus = nx_ip_status_check(
             &NetX_IpInstance, NX_IP_ADDRESS_RESOLVED, &actual_status,
             TX_MS_TO_TICKS(NETWORK_BIND_POLL_SLICE_MS));
-        bound = (NX_SUCCESS == netxApiStatus);
+        bound = ((UINT)NX_SUCCESS == netxApiStatus);
     }
 #else
-    /* Static IP was already set by nx_ip_create() in tx_application_define().
-     */
     bound = true;
 #endif
 
     netxApiStatus = nx_ip_address_get(&NetX_IpInstance, &address, &netmask);
-    if (NX_SUCCESS == netxApiStatus)
+    if ((UINT)NX_SUCCESS == netxApiStatus)
     {
         LOG_INF("[Network] IP: %u.%u.%u.%u",
                 (unsigned int)((address >> 24) & 0xFFU),
@@ -352,36 +349,26 @@ void AppTask_NetworkThread(ULONG pvParameters)
                 (unsigned int)netxApiStatus);
     }
 
-    /* Signal readiness to consumers (Modbus, Logging) via NetworkSync. */
     NetworkSync_SignalDhcpReady();
     NetworkSync_SignalTcpReady();
 
-    /* Release the init barrier: every other app thread waits on
-     * APPTASK_ALL_TASK_EVENT_MASK, which includes this bit. Without this
-     * set they never proceed past startup. */
     (void)tx_event_flags_set(&AppTask_TaskInitDoneEvent,
                              APPTASK_NETWORK_TASK_EVENT_MASK, TX_OR);
 
 #if CMAKE_ENABLE_SNTP
-    /* Start SNTP now that the address is up. */
     NetworkSntp_Start();
 #endif
 
 #if CMAKE_ENABLE_MDNS
-    /* Start mDNS now that the address is up. */
     NetworkMdns_Start();
 #endif
 
-    /* Update LCD only after the address is known. */
-    /* The LCD takes a dotted-quad string; formatting is kept local. */
-
-    /* Link monitoring: report cable/link changes periodically. */
     for (;;)
     {
-        HAL_IWDG_Refresh(&hiwdg);
+        (void)HAL_IWDG_Refresh(&hiwdg);
 #if CMAKE_ENABLE_MDNS
         NetworkMdns_Update();
 #endif
-        tx_thread_sleep(TX_MS_TO_TICKS(NETWORK_LINK_CHECK_MS));
+        (void)tx_thread_sleep(TX_MS_TO_TICKS(NETWORK_LINK_CHECK_MS));
     }
 }

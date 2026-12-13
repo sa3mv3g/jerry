@@ -44,7 +44,7 @@ typedef struct
 /*                 Public Functions */
 /* ====================================================================*/
 
-uint32_t BSP_I2C_GetBusStatus();
+uint32_t BSP_I2C_GetBusStatus(void);
 
 /**
  * @name I2C Controller Shared Bus Management
