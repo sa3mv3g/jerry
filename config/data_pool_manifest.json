@@ -1,0 +1,21 @@
+{
+  "items": [
+    {
+      "name": "Adc0Raw",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false
+    },
+    {
+      "name": "Adc0ScalingFactor",
+      "type": "float32",
+      "default": 1.0,
+      "min": 0.01,
+      "max": 100.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 104
+    }
+  ]
+}
