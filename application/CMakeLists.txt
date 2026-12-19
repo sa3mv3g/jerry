@@ -174,6 +174,7 @@ add_subdirectory(${BSP_DIR})
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lcd_i2c)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/modbus)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/adc_filter)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/data_pool)
 
 # Propagate includes to BSP which uses log macros
 target_include_directories(stm32h563_bsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
@@ -258,6 +259,7 @@ target_link_libraries(jerry_app
         "-Wl,--no-whole-archive"
         adc_filter
         lcd_i2c
+        data_pool
         segger_rtt
 )
 

@@ -29,24 +29,24 @@ extern "C"
 {
 #endif
 
-    /**
-     * @brief Create the register-data mutex.
-     *
-     * Uses static allocation, so it is safe to call before the scheduler
-     * starts. Must be called once during initialization, before any task
-     * accesses the shared register data.
-     */
-    void RegisterLock_Init(void);
+/**
+ * @brief Create the register-data mutex.
+ *
+ * Uses static allocation, so it is safe to call before the scheduler
+ * starts. Must be called once during initialization, before any task
+ * accesses the shared register data.
+ */
+void RegisterLock_Init(void);
 
-    /**
-     * @brief Acquire the register-data mutex (blocks until available).
-     */
-    void RegisterLock_Acquire(void);
+/**
+ * @brief Acquire the register-data mutex (blocks until available).
+ */
+void RegisterLock_Acquire(void);
 
-    /**
-     * @brief Release the register-data mutex.
-     */
-    void RegisterLock_Release(void);
+/**
+ * @brief Release the register-data mutex.
+ */
+void RegisterLock_Release(void);
 
 #ifdef __cplusplus
 }

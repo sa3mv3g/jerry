@@ -47,13 +47,13 @@ extern "C"
 /** LPF cutoff frequency (Hz) */
 #define ADC_FILTER_LPF_CUTOFF 500U
 
-    /**
-     * @brief Filter coefficients array.
-     *
-     * Coefficients are in CMSIS-DSP format: {b0, b1, b2, -a1, -a2} for each
-     * stage. The filter chain is: LPF stages followed by notch filter stages.
-     */
-    extern const float32_t adc_filter_coefficients[ADC_FILTER_TOTAL_COEFFS];
+/**
+ * @brief Filter coefficients array.
+ *
+ * Coefficients are in CMSIS-DSP format: {b0, b1, b2, -a1, -a2} for each
+ * stage. The filter chain is: LPF stages followed by notch filter stages.
+ */
+extern const float32_t adc_filter_coefficients[ADC_FILTER_TOTAL_COEFFS];
 
 #ifdef __cplusplus
 }
