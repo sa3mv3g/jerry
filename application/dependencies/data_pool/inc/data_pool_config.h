@@ -24,7 +24,8 @@
 /** Linker section attribute for items placed in hardware ECC RAM. */
 #ifndef DATA_POOL_HW_ECC_SECTION
 #if defined(__GNUC__) || defined(__clang__)
-#define DATA_POOL_HW_ECC_SECTION __attribute__((section(".data_pool_hw_ecc")))
+#define DATA_POOL_HW_ECC_SECTION \
+    __attribute__((section(".data_pool_hw_ecc"), aligned(4)))
 #else
 #define DATA_POOL_HW_ECC_SECTION
 #endif

@@ -291,6 +291,26 @@ static DataPool_StatusType ReadRawFromRam(DataPool_CtxType            *ctx,
             /* Unreachable invalid arg */
         }
     }
+    else if (desc->protection_class == DATA_POOL_PROT_HW_ECC)
+    {
+        uint8_t raw_tmp[DATA_POOL_MAX_ITEM_SIZE];
+
+        (void)memcpy(raw_tmp, desc->ram_ptr, desc->size_bytes);
+        /*
+         * A hardware double-bit ECC fault may fire its ISR during the read
+         * above. Re-check hw_fault_flags before exposing raw_tmp so the very
+         * first read fails closed and leaves raw_buf untouched.
+         */
+        if (ctx->hw_fault_flags[idx] != 0U)
+        {
+            ctx->health_status[idx] = DATA_POOL_HEALTH_CORRUPT;
+            status                  = DATA_POOL_ERR_CORRUPT;
+        }
+        else
+        {
+            (void)memcpy(raw_buf, raw_tmp, desc->size_bytes);
+        }
+    }
     else
     {
         (void)memcpy(raw_buf, desc->ram_ptr, desc->size_bytes);

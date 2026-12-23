@@ -95,17 +95,115 @@ target_compile_definitions(modbus_tests PRIVATE
 )
 
 # -----------------------------------------------------------------------------
+# Data Pool Unit Tests
+# -----------------------------------------------------------------------------
+get_filename_component(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+set(DATA_POOL_DIR "${REPO_ROOT}/application/dependencies/data_pool")
+set(DATA_POOL_MANIFEST "${REPO_ROOT}/config/data_pool_manifest.json")
+set(DATA_POOL_CODEGEN_SCRIPT "${DATA_POOL_DIR}/codegen/data_pool_gen.py")
+set(DATA_POOL_TEMPLATES_DIR "${DATA_POOL_DIR}/codegen/templates")
+set(DATA_POOL_SCHEMA "${DATA_POOL_DIR}/codegen/schema/data_pool_manifest.schema.json")
+set(DATA_POOL_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/data_pool_generated")
+
+file(GLOB DATA_POOL_TEMPLATES "${DATA_POOL_TEMPLATES_DIR}/*.j2")
+file(MAKE_DIRECTORY "${DATA_POOL_GEN_DIR}")
+
+set(DATA_POOL_GEN_FILES
+    "${DATA_POOL_GEN_DIR}/data_pool_items.h"
+    "${DATA_POOL_GEN_DIR}/data_pool_helpers.h"
+    "${DATA_POOL_GEN_DIR}/data_pool_items.c"
+)
+
+find_program(UV_EXECUTABLE uv)
+if(UV_EXECUTABLE)
+    set(DATA_POOL_PYTHON_CMD "${UV_EXECUTABLE}" run python)
+else()
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    set(DATA_POOL_PYTHON_CMD "${Python3_EXECUTABLE}")
+endif()
+
+add_custom_command(
+    OUTPUT ${DATA_POOL_GEN_FILES}
+    COMMAND ${DATA_POOL_PYTHON_CMD} "${DATA_POOL_CODEGEN_SCRIPT}"
+            --config "${DATA_POOL_MANIFEST}"
+            --output-dir "${DATA_POOL_GEN_DIR}"
+            --template-dir "${DATA_POOL_TEMPLATES_DIR}"
+    WORKING_DIRECTORY "${REPO_ROOT}"
+    DEPENDS
+        "${DATA_POOL_MANIFEST}"
+        "${DATA_POOL_CODEGEN_SCRIPT}"
+        "${DATA_POOL_SCHEMA}"
+        ${DATA_POOL_TEMPLATES}
+    COMMENT "Generating Data Pool files for unit tests..."
+    VERBATIM
+)
+
+add_custom_target(generate_data_pool_test_items
+    DEPENDS ${DATA_POOL_GEN_FILES}
+)
+
+set(DATA_POOL_TEST_SOURCES
+    test_data_pool_runner.c
+    test_data_pool_mocks.c
+    test_data_pool_ecc.c
+    test_data_pool.c
+)
+
+set(DATA_POOL_SOURCES
+    "${DATA_POOL_DIR}/src/data_pool.c"
+    "${DATA_POOL_DIR}/src/data_pool_ecc.c"
+    "${DATA_POOL_GEN_DIR}/data_pool_items.c"
+)
+
+add_executable(data_pool_tests
+    ${DATA_POOL_TEST_SOURCES}
+    ${DATA_POOL_SOURCES}
+)
+
+add_dependencies(data_pool_tests generate_data_pool_test_items)
+
+target_include_directories(data_pool_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    "${DATA_POOL_GEN_DIR}"
+    "${DATA_POOL_DIR}/inc"
+    ${unity_SOURCE_DIR}/src
+)
+
+target_link_libraries(data_pool_tests PRIVATE
+    unity
+    $<$<NOT:$<C_COMPILER_ID:MSVC>>:m>
+)
+
+target_compile_options(data_pool_tests PRIVATE
+    $<$<C_COMPILER_ID:GNU>:-Wall -Wextra -Wpedantic -Werror>
+    $<$<C_COMPILER_ID:Clang>:-Wall -Wextra -Wpedantic -Werror>
+    $<$<C_COMPILER_ID:MSVC>:/W4 /WX>
+)
+
+target_compile_definitions(data_pool_tests PRIVATE
+    UNITY_INCLUDE_CONFIG_H=0
+)
+
+# -----------------------------------------------------------------------------
 # CTest Integration
 # -----------------------------------------------------------------------------
 enable_testing()
 add_test(NAME modbus_unit_tests COMMAND modbus_tests)
+add_test(NAME data_pool_unit_tests COMMAND data_pool_tests)
 
 # -----------------------------------------------------------------------------
-# Custom Target for Running Tests
+# Custom Targets for Running Tests
 # -----------------------------------------------------------------------------
 add_custom_target(run_modbus_tests
     COMMAND modbus_tests
     DEPENDS modbus_tests
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     COMMENT "Running Modbus unit tests..."
+)
+
+add_custom_target(run_data_pool_tests
+    COMMAND data_pool_tests
+    DEPENDS data_pool_tests
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    COMMENT "Running Data Pool unit tests..."
 )

@@ -39,8 +39,9 @@ ENTRY(Reset_Handler)
 /* Memories definition */
 MEMORY
 {
-  RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 640K
-  FLASH    (rx)    : ORIGIN = 0x8000000,   LENGTH = 2048K
+  RAM       (xrw) : ORIGIN = 0x20000000, LENGTH = 320K   /* SRAM1 (256K) + SRAM2 (64K) */
+  SRAM3_ECC (xrw) : ORIGIN = 0x20050000, LENGTH = 256K   /* SRAM3 HW-ECC region (last 64K reserved for ECC bits) */
+  FLASH     (rx)  : ORIGIN = 0x08000000, LENGTH = 2048K
 }
 /* Highest address of the user mode stack */
 _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
@@ -130,6 +131,17 @@ SECTIONS
     PROVIDE_HIDDEN (__fini_array_end = .);
     . = ALIGN(4);
   } >FLASH
+
+  /* Hardware ECC RAM section for Data Pool HW_ECC items (SRAM3, 0x20050000).
+   * Must appear BEFORE .data so *(.data*) does not match .data_pool_hw_ecc. */
+  .data_pool_hw_ecc (NOLOAD) : ALIGN(4)
+  {
+    __data_pool_hw_ecc_start = .;
+    *(.data_pool_hw_ecc)
+    *(.data_pool_hw_ecc*)
+    . = ALIGN(4);
+    __data_pool_hw_ecc_end = .;
+  } >SRAM3_ECC
 
   /* Used by the startup to initialize data */
   _sidata = LOADADDR(.data);

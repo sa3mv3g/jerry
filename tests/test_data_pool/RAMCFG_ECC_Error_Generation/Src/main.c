@@ -21,7 +21,12 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
 
+#include "data_pool.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -31,17 +36,30 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-/* Single and Double ECC error flags declaration */
-__IO uint32_t ECC_SingleError = 0U, ECC_DoubleError = 0U;
+/* First 256 KB of SRAM3 is ECC-protected on STM32H563 (RM0481 Figure 20) */
+#define SRAM3_ECC_REGION_SIZE (0x40000UL)
 
-/* Single and double error data buffers */
-uint32_t SingleErrorData_Buffer[SRAM3_SIGNLE_ERROR_ADDRESS_SIZE];
-uint32_t DoubleErrorData_Buffer[SRAM3_DOUBLE_ERROR_ADDRESS_SIZE];
+/* Single and Double ECC error counters & diagnostics (inspectable in debugger) */
+__IO uint32_t           ECC_SingleError       = 0U;
+__IO uint32_t           ECC_DoubleError       = 0U;
+__IO uint32_t           g_last_sear           = 0U;
+__IO uint32_t           g_last_dear           = 0U;
+__IO uint32_t           g_dp_fault_count      = 0U;
+__IO uint32_t           g_test_step           = 0U;
+__IO uint32_t           g_hw_ecc_tests_passed = 0U;
+DataPool_FaultEventType g_dp_last_fault;
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-
+#define HW_TEST_ASSERT(cond) \
+  do                         \
+  {                          \
+    if (!(cond))             \
+    {                        \
+      Error_Handler();       \
+    }                        \
+  } while (0)
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -49,7 +67,7 @@ uint32_t DoubleErrorData_Buffer[SRAM3_DOUBLE_ERROR_ADDRESS_SIZE];
 RAMCFG_HandleTypeDef hramcfg_SRAM3;
 
 /* USER CODE BEGIN PV */
-
+static DataPool_CtxType g_dp_ctx;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -58,13 +76,13 @@ static void MX_GPIO_Init(void);
 static void MX_ICACHE_Init(void);
 static void MX_RAMCFG_Init(void);
 /* USER CODE BEGIN PFP */
-static void Fill_wMemory(uint32_t *pMemory, uint16_t MemorySize, uint32_t Data);
-static void Read_wMemory(uint32_t *pMemory, uint32_t *pBuffer, uint16_t BufferSize);
-static BufferContentStatus Check_wBuffer(uint32_t *pBuffer, uint16_t BufferSize, uint32_t CompareData);
-
 static void SingleErrorDetectionCallback(RAMCFG_HandleTypeDef *hramcfg);
 static void DoubleErrorDetectionCallback(RAMCFG_HandleTypeDef *hramcfg);
-
+static void ReportRamcfgError(RAMCFG_HandleTypeDef    *hramcfg,
+                              DataPool_EccSeverityType severity);
+static void InjectSram3WordError(volatile uint32_t *word_ptr,
+                                 uint32_t           corrupted_word);
+static void RunDataPoolHwEccTests(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -115,13 +133,12 @@ int main(void)
   MX_RAMCFG_Init();
   /* USER CODE BEGIN 2 */
 
-    /* Register MSP Init callback for RAMCFG peripheral */
+  /* Register MSP Init/DeInit callbacks for RAMCFG peripheral */
   if (HAL_RAMCFG_RegisterCallback(&hramcfg_SRAM3, HAL_RAMCFG_MSPINIT_CB_ID, HAL_RAMCFG_MspInit) != HAL_OK)
   {
     Error_Handler();
   }
 
-  /* Register MSP Init callback for RAMCFG peripheral */
   if (HAL_RAMCFG_RegisterCallback(&hramcfg_SRAM3, HAL_RAMCFG_MSPDEINIT_CB_ID, HAL_RAMCFG_MspDeInit) != HAL_OK)
   {
     Error_Handler();
@@ -133,97 +150,38 @@ int main(void)
     Error_Handler();
   }
 
-  /* Erase the the hole SRAM3 */
+  /* Erase SRAM3 so all data words and ECC parity bits start clean */
   if (HAL_RAMCFG_Erase(&hramcfg_SRAM3) != HAL_OK)
   {
     Error_Handler();
   }
 
-
-  /*##-2- Generate single and double ECC errors ##############################*/
-  /* Start ECC for SRAM3 */
+  /* Start hardware ECC and failing-address latching (ECCE | ALE) on SRAM3 */
   if (HAL_RAMCFG_StartECC(&hramcfg_SRAM3) != HAL_OK)
   {
     Error_Handler();
   }
 
-  /* Fill memory with known data */
-  Fill_wMemory((uint32_t *)SRAM3_SIGNLE_ERROR_ADDRESS_BASE, (SRAM3_SIGNLE_ERROR_ADDRESS_SIZE * 2U), DATA_VALUE);
-
-  /* Stop ECC for SRAM3 */
-  if (HAL_RAMCFG_StopECC(&hramcfg_SRAM3) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /* Fill memory with single error data */
-  Fill_wMemory((uint32_t *)SRAM3_SIGNLE_ERROR_ADDRESS_BASE, SRAM3_SIGNLE_ERROR_ADDRESS_SIZE, SINGLE_ERROR_DATA_VALUE);
-
-  /* Fill memory with single error data */
-  Fill_wMemory((uint32_t *)SRAM3_DOUBLE_ERROR_ADDRESS_BASE, SRAM3_DOUBLE_ERROR_ADDRESS_SIZE, DOUBLE_ERROR_DATA_VALUE);
-
-
-  /*##-3- Read memory content and check that single and double ECC errors are
-          generated ##########################################################*/
-  /* Start ECC for SRAM3 */
-  if (HAL_RAMCFG_StartECC(&hramcfg_SRAM3) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /* Register callback for RAMCFG peripheral single ECC error interrupt */
+  /* Register RAMCFG single-bit and double-bit ECC interrupt callbacks */
   if (HAL_RAMCFG_RegisterCallback(&hramcfg_SRAM3, HAL_RAMCFG_SE_DETECT_CB_ID, SingleErrorDetectionCallback) != HAL_OK)
   {
     Error_Handler();
   }
 
-  /* Register callback for RAMCFG peripheral double ECC error interrupt */
   if (HAL_RAMCFG_RegisterCallback(&hramcfg_SRAM3, HAL_RAMCFG_DE_DETECT_CB_ID, DoubleErrorDetectionCallback) != HAL_OK)
   {
     Error_Handler();
   }
 
-  /* Enable RAMECC single and double ECC error interrupts */
+  /* Enable SRAM3 single-bit and double-bit ECC error interrupts */
   if (HAL_RAMCFG_EnableNotification(&hramcfg_SRAM3, (RAMCFG_IT_SINGLEERR | RAMCFG_IT_DOUBLEERR)) != HAL_OK)
   {
     Error_Handler();
   }
 
-  /* Read single error memory area */
-  Read_wMemory((uint32_t *)SRAM3_SIGNLE_ERROR_ADDRESS_BASE, SingleErrorData_Buffer, SRAM3_SIGNLE_ERROR_ADDRESS_SIZE);
-
-  /* Read double error memory area */
-  Read_wMemory((uint32_t *)SRAM3_DOUBLE_ERROR_ADDRESS_BASE, DoubleErrorData_Buffer, SRAM3_DOUBLE_ERROR_ADDRESS_SIZE);
-
-  /* Check that all single error data are corrected via RAMCFG peripheral */
-  if (Check_wBuffer(SingleErrorData_Buffer, SRAM3_SIGNLE_ERROR_ADDRESS_SIZE, DATA_VALUE) != MATCH)
-  {
-    Error_Handler();
-  }
-
-  /* Check that all double error data are not corrected via RAMCFG peripheral */
-  if (Check_wBuffer(DoubleErrorData_Buffer, SRAM3_DOUBLE_ERROR_ADDRESS_SIZE, DOUBLE_ERROR_DATA_VALUE) != MATCH)
-  {
-    Error_Handler();
-  }
-
-  /* Check the number of ECC single error detected */
-  if (ECC_SingleError != EXPECTED_SINGLE_ERROR_NUM)
-  {
-    Error_Handler();
-  }
-
-  /* Check the number of ECC double error detected */
-  if (ECC_DoubleError != EXPECTED_DOUBLE_ERROR_NUM)
-  {
-    Error_Handler();
-  }
-
-  /* DeInitialize the RAMCFG peripheral */
-  if (HAL_RAMCFG_DeInit(&hramcfg_SRAM3) != HAL_OK)
-  {
-    Error_Handler();
-  }
+  /* Execute end-to-end Data Pool + STM32H563 RAMCFG Hardware ECC tests */
+  RunDataPoolHwEccTests();
+  g_hw_ecc_tests_passed = 1U;
 
   /* USER CODE END 2 */
 
@@ -373,86 +331,225 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 
 /**
-  * @brief  Fill a global 32-bit memory
-  * @param  pMemory    : pointer on the Memory to fill
-  * @param  MemorySize : size of the memory to fill
-  * @param  Data       : data value
-  * @retval None
+  * @brief Strong override of Data Pool fault notification hook.
   */
-static void Fill_wMemory(uint32_t *pMemory, uint16_t MemorySize, uint32_t Data)
+void DataPool_PlatformOnFault(const DataPool_FaultEventType *event)
 {
-  __IO uint32_t IndexTmp;
-
-  /* Repeat for all buffer size */
-  for (IndexTmp = 0; IndexTmp < MemorySize; IndexTmp++)
+  if (event != NULL)
   {
-    pMemory[IndexTmp] = Data;
+    g_dp_last_fault = *event;
+  }
+  g_dp_fault_count += 1U;
+}
+
+/**
+  * @brief Temporarily stop SRAM3 ECC, write a corrupted 32-bit word without
+  *        updating its ECC parity bits, then re-enable SRAM3 ECC.
+  */
+static void InjectSram3WordError(volatile uint32_t *word_ptr,
+                                 uint32_t           corrupted_word)
+{
+  HW_TEST_ASSERT(HAL_RAMCFG_StopECC(&hramcfg_SRAM3) == HAL_OK);
+  *word_ptr = corrupted_word;
+  __DSB();
+  HW_TEST_ASSERT(HAL_RAMCFG_StartECC(&hramcfg_SRAM3) == HAL_OK);
+}
+
+/**
+  * @brief Decode the RAMCFG latched error address and forward it to Data Pool.
+  */
+static void ReportRamcfgError(RAMCFG_HandleTypeDef    *hramcfg,
+                              DataPool_EccSeverityType severity)
+{
+  uint32_t                raw_addr;
+  DataPool_HwEccEventType ev;
+  DataPool_StatusType     st;
+
+  if (severity == DATA_POOL_ECC_DOUBLE_BIT)
+  {
+    raw_addr    = HAL_RAMCFG_GetDoubleErrorAddress(hramcfg);
+    g_last_dear = raw_addr;
+  }
+  else
+  {
+    raw_addr    = HAL_RAMCFG_GetSingleErrorAddress(hramcfg);
+    g_last_sear = raw_addr;
+  }
+
+  /* On STM32H5 RAMCFG SRAM3, SEAR/DEAR latches the 32-bit word offset inside
+   * SRAM3. Convert word offset -> SRAM3 non-secure address. */
+  ev.source     = DATA_POOL_MEM_RAM;
+  ev.severity   = severity;
+  ev.has_addr   = true;
+  ev.fault_addr = (raw_addr >= SRAM3_BASE_NS)
+                      ? (uintptr_t)raw_addr
+                      : (uintptr_t)(SRAM3_BASE_NS + (raw_addr << 2U));
+
+  st = DataPool_ReportHwEccError(&g_dp_ctx, &ev);
+  if ((st == DATA_POOL_ERR_NOT_IN_POOL) && (raw_addr < SRAM3_BASE_NS))
+  {
+    /* Fallback in case silicon reports a byte offset instead of word offset */
+    ev.fault_addr = (uintptr_t)(SRAM3_BASE_NS + raw_addr);
+    st            = DataPool_ReportHwEccError(&g_dp_ctx, &ev);
+  }
+  if (st == DATA_POOL_ERR_NOT_IN_POOL)
+  {
+    /* Final fail-safe: flag all HW_ECC items when exact address is unknown */
+    ev.has_addr   = false;
+    ev.fault_addr = 0U;
+    (void)DataPool_ReportHwEccError(&g_dp_ctx, &ev);
   }
 }
 
 /**
-  * @brief  Read a global 32-bit memory
-  * @param  pMemory    : pointer on the memory to read
-  * @param  pBuffer    : pointer on the Buffer to fill
-  * @param  BufferSize : size of the data to read
-  * @retval None
+  * @brief End-to-end hardware ECC integration test for Data Pool on SRAM3.
+  *
+  * Step 1: Verify Init, linker placement of HW_ECC item in SRAM3 (0x20050000),
+  *         and clean Read/Write with zero ECC interrupts.
+  * Step 2: Inject 1-bit SRAM3 error -> verify HW auto-correction returns exact
+  *         float value, RAMCFG SE ISR updates Data Pool stats/fault hook, and
+  *         item stays HEALTH_OK.
+  * Step 3: Inject 2-bit SRAM3 error -> verify RAMCFG DE ISR triggers during
+  *         Read, DataPool_Read() fails closed (DATA_POOL_ERR_CORRUPT, caller
+  *         buffer untouched), sibling item stays healthy, and recovery via
+  *         ResetToDefault/Write restores normal operation.
   */
-static void Read_wMemory(uint32_t *pMemory, uint32_t *pBuffer, uint16_t BufferSize)
+static void RunDataPoolHwEccTests(void)
 {
-  __IO uint32_t IndexTmp;
-  uint32_t VarTmp;
+  const DataPool_ConfigType   *cfg  = DataPool_GetDefaultConfig();
+  const DataPool_ItemDescType *desc = NULL;
+  volatile uint32_t           *sram3_word_ptr = NULL;
+  uint32_t                     orig_word      = 0UL;
+  uint16_t                     adc_raw        = 0U;
+  float                        read_val       = 0.0F;
+  float                        test_val       = 12.5F;
+  DataPool_HealthType          health         = DATA_POOL_HEALTH_CORRUPT;
+  DataPool_StatsType           stats;
+  uintptr_t                    ram_addr;
 
-  /* Repeat for all buffer size */
-  for (IndexTmp = 0; IndexTmp < BufferSize; IndexTmp++)
+  /* --- Step 1: Init, SRAM3 placement verification, and clean Read/Write --- */
+  g_test_step = 1U;
+  HW_TEST_ASSERT(cfg != NULL);
+  HW_TEST_ASSERT(DataPool_Init(&g_dp_ctx, cfg) == DATA_POOL_OK);
+
+  desc     = &cfg->descriptors[DATA_POOL_ID_ADC0SCALINGFACTOR];
+  ram_addr = (uintptr_t)desc->ram_ptr;
+
+  HW_TEST_ASSERT(desc->protection_class == DATA_POOL_PROT_HW_ECC);
+  HW_TEST_ASSERT(desc->ram_size_bytes == sizeof(float));
+  HW_TEST_ASSERT((ram_addr >= (uintptr_t)SRAM3_BASE_NS) &&
+                 (ram_addr < ((uintptr_t)SRAM3_BASE_NS + SRAM3_ECC_REGION_SIZE)));
+  HW_TEST_ASSERT((ram_addr & 3U) == 0U);
+
+  /* Default value read must succeed with zero ECC errors */
+  HW_TEST_ASSERT(DataPool_Get_Adc0ScalingFactor(&g_dp_ctx, &read_val) == DATA_POOL_OK);
+  HW_TEST_ASSERT(fabsf(read_val - 1.0F) < 1e-6F);
+
+  /* Write normal values to both non-ECC and HW-ECC items */
+  HW_TEST_ASSERT(DataPool_Set_Adc0Raw(&g_dp_ctx, 1234U) == DATA_POOL_OK);
+  HW_TEST_ASSERT(DataPool_Set_Adc0ScalingFactor(&g_dp_ctx, test_val) == DATA_POOL_OK);
+  HW_TEST_ASSERT(DataPool_Get_Adc0ScalingFactor(&g_dp_ctx, &read_val) == DATA_POOL_OK);
+  HW_TEST_ASSERT(fabsf(read_val - test_val) < 1e-6F);
+  HW_TEST_ASSERT((ECC_SingleError == 0U) && (ECC_DoubleError == 0U));
+
+  /* --- Step 2: Inject 1-bit HW ECC error into Adc0ScalingFactor in SRAM3 --- */
+  g_test_step    = 2U;
+  sram3_word_ptr = (volatile uint32_t *)desc->ram_ptr;
+  (void)memcpy(&orig_word, &test_val, sizeof(orig_word));
+
+  InjectSram3WordError(sram3_word_ptr, orig_word ^ 0x00000001UL);
+
+  read_val = 0.0F;
+  HW_TEST_ASSERT(DataPool_Get_Adc0ScalingFactor(&g_dp_ctx, &read_val) == DATA_POOL_OK);
+  /* STM32H563 RAMCFG hardware transparently corrects the 1-bit error on read */
+  HW_TEST_ASSERT(fabsf(read_val - test_val) < 1e-6F);
+  HW_TEST_ASSERT(ECC_SingleError >= 1U);
+  HW_TEST_ASSERT(ECC_DoubleError == 0U);
+
+  HW_TEST_ASSERT(DataPool_GetStats(&g_dp_ctx, &stats) == DATA_POOL_OK);
+  HW_TEST_ASSERT(stats.hw_ecc_single_bit >= 1U);
+  HW_TEST_ASSERT(stats.hw_ecc_double_bit == 0U);
+
+  HW_TEST_ASSERT(DataPool_GetHealth(&g_dp_ctx, DATA_POOL_ID_ADC0SCALINGFACTOR, &health) == DATA_POOL_OK);
+  HW_TEST_ASSERT(health == DATA_POOL_HEALTH_OK);
+  HW_TEST_ASSERT(g_dp_fault_count >= 1U);
+  HW_TEST_ASSERT(g_dp_last_fault.id == DATA_POOL_ID_ADC0SCALINGFACTOR);
+  HW_TEST_ASSERT(g_dp_last_fault.severity == DATA_POOL_ECC_SINGLE_BIT);
+  HW_TEST_ASSERT(g_dp_last_fault.status == DATA_POOL_OK_CORRECTED);
+
+  /* Rewrite cleanly to scrub the 1-bit error in SRAM3 */
   {
-    VarTmp = pMemory[IndexTmp];
-    pBuffer[IndexTmp] = VarTmp;
+    uint32_t se_before = ECC_SingleError;
+    HW_TEST_ASSERT(DataPool_Set_Adc0ScalingFactor(&g_dp_ctx, test_val) == DATA_POOL_OK);
+    HW_TEST_ASSERT(DataPool_Get_Adc0ScalingFactor(&g_dp_ctx, &read_val) == DATA_POOL_OK);
+    HW_TEST_ASSERT(fabsf(read_val - test_val) < 1e-6F);
+    HW_TEST_ASSERT(ECC_SingleError == se_before);
+  }
+
+  /* --- Step 3: Inject 2-bit HW ECC error -> fail-closed + recovery --- */
+  g_test_step = 3U;
+  InjectSram3WordError(sram3_word_ptr, orig_word ^ 0x00000003UL);
+
+  /* Very first read must detect the double-bit fault, fail closed, and leave
+   * the caller's sentinel value untouched. */
+  read_val = -999.0F;
+  HW_TEST_ASSERT(DataPool_Get_Adc0ScalingFactor(&g_dp_ctx, &read_val) == DATA_POOL_ERR_CORRUPT);
+  HW_TEST_ASSERT(fabsf(read_val - (-999.0F)) < 1e-6F);
+  HW_TEST_ASSERT(ECC_DoubleError >= 1U);
+
+  HW_TEST_ASSERT(DataPool_GetStats(&g_dp_ctx, &stats) == DATA_POOL_OK);
+  HW_TEST_ASSERT(stats.hw_ecc_double_bit >= 1U);
+
+  HW_TEST_ASSERT(DataPool_GetHealth(&g_dp_ctx, DATA_POOL_ID_ADC0SCALINGFACTOR, &health) == DATA_POOL_OK);
+  HW_TEST_ASSERT(health == DATA_POOL_HEALTH_CORRUPT);
+  HW_TEST_ASSERT(g_dp_last_fault.id == DATA_POOL_ID_ADC0SCALINGFACTOR);
+  HW_TEST_ASSERT(g_dp_last_fault.severity == DATA_POOL_ECC_DOUBLE_BIT);
+  HW_TEST_ASSERT(g_dp_last_fault.status == DATA_POOL_ERR_CORRUPT);
+
+  /* Sibling non-ECC item in SRAM1/SRAM2 must remain unaffected */
+  HW_TEST_ASSERT(DataPool_Get_Adc0Raw(&g_dp_ctx, &adc_raw) == DATA_POOL_OK);
+  HW_TEST_ASSERT(adc_raw == 1234U);
+
+  /* Recovery via ResetToDefault writes clean data+ECC and clears corrupt state */
+  g_test_step = 4U;
+  {
+    uint32_t de_before = ECC_DoubleError;
+    HW_TEST_ASSERT(DataPool_ResetToDefault(&g_dp_ctx, DATA_POOL_ID_ADC0SCALINGFACTOR) == DATA_POOL_OK);
+    HW_TEST_ASSERT(DataPool_GetHealth(&g_dp_ctx, DATA_POOL_ID_ADC0SCALINGFACTOR, &health) == DATA_POOL_OK);
+    HW_TEST_ASSERT(health == DATA_POOL_HEALTH_DEFAULT);
+
+    HW_TEST_ASSERT(DataPool_Get_Adc0ScalingFactor(&g_dp_ctx, &read_val) == DATA_POOL_OK);
+    HW_TEST_ASSERT(fabsf(read_val - 1.0F) < 1e-6F);
+    HW_TEST_ASSERT(ECC_DoubleError == de_before);
+
+    /* Subsequent normal Write/Read works cleanly */
+    HW_TEST_ASSERT(DataPool_Set_Adc0ScalingFactor(&g_dp_ctx, 25.0F) == DATA_POOL_OK);
+    HW_TEST_ASSERT(DataPool_Get_Adc0ScalingFactor(&g_dp_ctx, &read_val) == DATA_POOL_OK);
+    HW_TEST_ASSERT(fabsf(read_val - 25.0F) < 1e-6F);
+    HW_TEST_ASSERT(ECC_DoubleError == de_before);
   }
 }
 
 /**
-  * @brief  Check a global 32-bit buffer content
-  * @param  pBuffer      : pointer on the Buffer to check
-  * @param  BufferSize   : size of the data to check
-  * @param  ComparedData : data to be compared with buffer content
-  * @retval None
-  */
-static BufferContentStatus Check_wBuffer(uint32_t *pBuffer, uint16_t BufferSize, uint32_t CompareData)
-{
-  __IO uint32_t IndexTmp;
-
-  /* Repeat for all buffer size */
-  for (IndexTmp = 0; IndexTmp < BufferSize; IndexTmp++)
-  {
-    if (pBuffer[IndexTmp] != CompareData)
-    {
-      return NOTMATCH;
-    }
-  }
-
-  return MATCH;
-}
-
-/**
-  * @brief  RAMCFG single error detection callback
-  * @param  hramcfg : Pointer to a RAMCFG_HandleTypeDef structure that contains
-  *                   the configuration information for the specified RAMCFG
+  * @brief  RAMCFG single error detection callback (ISR context).
+  * @param  hramcfg : Pointer to a RAMCFG_HandleTypeDef structure.
   * @retval None
   */
 static void SingleErrorDetectionCallback(RAMCFG_HandleTypeDef *hramcfg)
 {
   ECC_SingleError++;
+  ReportRamcfgError(hramcfg, DATA_POOL_ECC_SINGLE_BIT);
 }
 
 /**
-  * @brief  RAMCFG single error detection callback
-  * @param  hramcfg : Pointer to a RAMCFG_HandleTypeDef structure that contains
-  *                   the configuration information for the specified RAMCFG
+  * @brief  RAMCFG double error detection callback (ISR context).
+  * @param  hramcfg : Pointer to a RAMCFG_HandleTypeDef structure.
   * @retval None
   */
 static void DoubleErrorDetectionCallback(RAMCFG_HandleTypeDef *hramcfg)
 {
   ECC_DoubleError++;
+  ReportRamcfgError(hramcfg, DATA_POOL_ECC_DOUBLE_BIT);
 }
 
 /* USER CODE END 4 */
