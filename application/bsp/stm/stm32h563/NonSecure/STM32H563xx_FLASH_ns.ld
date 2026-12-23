@@ -39,12 +39,12 @@ ENTRY(Reset_Handler)
 _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 
 _Min_Heap_Size = 0x200;      /* required amount of heap  */
-_Min_Stack_Size = 0x800; /* required amount of stack (2 KB to cover 1364 B main() boot path & ISRs) */
+_Min_Stack_Size = 0x800; /* required amount of stack */
 
 /* Memories definition */
 MEMORY
 {
-  RAM    (xrw)    : ORIGIN = 0x20050000,    LENGTH = 320K    /* Memory is divided. Actual start is 0x20000000 and actual length is 640K */
+  RAM    (xrw)    : ORIGIN = 0x20050000,    LENGTH = 256K    /* Memory is divided. Actual start is 0x20000000 and actual length is 640K */
   FLASH    (rx)    : ORIGIN = 0x8100000,    LENGTH = 1024K    /* Memory is divided. Actual start is 0x8000000 and actual length is 2048K */
 }
 

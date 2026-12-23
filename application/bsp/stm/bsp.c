@@ -169,10 +169,11 @@ bsp_error_t BSP_Init(void)
 
     MX_IWDG_Init();
 
-    /* Configure MPU for Ethernet DMA */
     MPU_Config();
 
     MX_GTZC_NS_Init();
+
+    MX_RAMCFG_Init();
 
     /* Initialize all configured peripherals */
     MX_TIM3_Init();

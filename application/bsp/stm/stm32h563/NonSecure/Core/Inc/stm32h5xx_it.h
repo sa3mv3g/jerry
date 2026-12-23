@@ -48,6 +48,7 @@ extern "C" {
 /* Exported functions prototypes ---------------------------------------------*/
 void MemManage_Handler(void);
 void UsageFault_Handler(void);
+void RAMCFG_IRQHandler(void);
 void EXTI13_IRQHandler(void);
 void GPDMA1_Channel0_IRQHandler(void);
 void GPDMA1_Channel1_IRQHandler(void);

@@ -277,10 +277,11 @@ If you prefer to flash manually using STM32_Programmer_CLI:
 STM32_Programmer_CLI -c port=SWD -ob TZEN=0xB4
 ```
 
-### Step 2: Configure Secure Regions
+### Step 2: Configure Secure Regions and RAM Option Bytes
 ```bash
-STM32_Programmer_CLI -c port=SWD -ob SECWM2_STRT=0x7F SECWM2_END=0x0 SECBOOTADD=0x0C0000
+STM32_Programmer_CLI -c port=SWD -ob SECWM2_STRT=0x7F SECWM2_END=0x0 SECBOOTADD=0x0C0000 SRAM3_ECC=0x0 SRAM1_3_RST=0x0
 ```
+*(Configures secure regions, secure boot address, enables SRAM3 ECC check (`SRAM3_ECC=0x0`), and sets SRAM1 and SRAM3 to erase on system reset (`SRAM1_3_RST=0x0`))*
 
 ### Step 3: Flash Secure Application
 ```bash

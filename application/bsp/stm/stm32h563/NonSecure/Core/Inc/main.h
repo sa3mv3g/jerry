@@ -46,14 +46,10 @@ extern "C" {
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
-/* USER CODE END Includes */
-
-/* USER CODE BEGIN Tick Hook */
 /* Called from TIM6 period-elapsed callback. Implemented by the application
    (application/src/main.c) to drive the ThreadX timer. */
 void BSP_TickHook(void);
-/* USER CODE END Tick Hook */
+/* USER CODE END Includes */
 
 /* Exported types ------------------------------------------------------------*/
 /* USER CODE BEGIN ET */
@@ -91,6 +87,7 @@ void MX_TIM7_Init(void);
 void MX_CRC_Init(void);
 void MX_RTC_Init(void);
 void MX_TIM3_Init(void);
+void MX_RAMCFG_Init(void);
 
 /* USER CODE BEGIN EFP */
 void ethernetif_get_mac_addr(uint8_t *mac_addr);
