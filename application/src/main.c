@@ -8,6 +8,7 @@
 #include <stdio.h>
 
 #include "SEGGER_RTT.h"
+#include "app_data_pool.h"
 #include "app_log.h"
 #include "app_main.h"
 #include "app_tasks.h"
@@ -15,13 +16,11 @@
 #include "bsp_i2c.h"
 #include "digital_output.h"
 #include "ip_specs.h"
-#include "jerry_device_registers.h"
 #include "lcd_manager.h"
 #include "network_sync.h"
 #include "nx_api.h"
 #include "nx_stm32_eth_driver.h"
 #include "nxd_dhcp_client.h"
-#include "register_lock.h"
 #include "rtc_manager.h"
 #include "tx_api.h"
 #ifdef CMAKE_ENABLE_I2C_DEVICE_SCAN
@@ -140,6 +139,11 @@ void tx_application_define(void* first_unused_memory)
 
     NetworkSync_Init();
     BSP_I2C_Controller_MutexInit();
+    AppDataPool_MutexInit();
+    if (!AppDataPool_Init())
+    {
+        LOG_ERR("[Main] DataPool initialization failed!");
+    }
 
     char name1[]     = "Task Init Done Event Group.";
     threadxApiStatus = tx_event_flags_create(&AppTask_TaskInitDoneEvent, name1);

@@ -3,7 +3,7 @@
 #
 # Modbus Code Generation CMake Configuration
 #
-# This module provides functions to generate Modbus register C code from JSON configuration.
+# This module provides functions to generate Modbus register C header from JSON configuration.
 #
 # Note: Callback implementations are maintained manually in the application source
 # directory (application/src/jerry_device_callbacks.c) to allow custom hardware logic.
@@ -20,7 +20,7 @@ set(MODBUS_CODEGEN_SCHEMA "${CMAKE_SOURCE_DIR}/tools/modbus_codegen/schema/modbu
 #[=============================================================================[
   modbus_generate_code
 
-  Generate Modbus register C code from JSON configuration file.
+  Generate Modbus register C header from JSON configuration file.
 
   Usage:
     modbus_generate_code(
@@ -33,13 +33,6 @@ set(MODBUS_CODEGEN_SCHEMA "${CMAKE_SOURCE_DIR}/tools/modbus_codegen/schema/modbu
     CONFIG_FILE     - Path to the JSON configuration file
     OUTPUT_DIR      - Directory where generated files will be placed
     GENERATED_FILES - Optional variable to receive list of generated files
-
-  Example:
-    modbus_generate_code(
-      CONFIG_FILE "${CMAKE_SOURCE_DIR}/config/jerry_registers.json"
-      OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/generated"
-      GENERATED_FILES MODBUS_GENERATED_SOURCES
-    )
 #]=============================================================================]
 function(modbus_generate_code)
     # Parse arguments
@@ -72,14 +65,12 @@ function(modbus_generate_code)
     string(JSON DEVICE_NAME GET "${CONFIG_CONTENT}" "device" "name")
     string(TOLOWER "${DEVICE_NAME}" DEVICE_NAME_LOWER)
 
-    # Define expected output files
+    # Define expected output files (header-only macros + documentation txt)
     set(GENERATED_HEADER "${MODBUS_GEN_OUTPUT_DIR}/${DEVICE_NAME_LOWER}_registers.h")
-    set(GENERATED_SOURCE "${MODBUS_GEN_OUTPUT_DIR}/${DEVICE_NAME_LOWER}_registers.c")
     set(GENERATED_DOC "${CMAKE_BINARY_DIR}/${DEVICE_NAME_LOWER}_register_map.txt")
 
     set(ALL_GENERATED_FILES
         ${GENERATED_HEADER}
-        ${GENERATED_SOURCE}
         ${GENERATED_DOC}
     )
 
@@ -98,7 +89,6 @@ function(modbus_generate_code)
     message(STATUS "")
     message(STATUS "  Generated files:")
     message(STATUS "    - ${DEVICE_NAME_LOWER}_registers.h")
-    message(STATUS "    - ${DEVICE_NAME_LOWER}_registers.c")
     message(STATUS "    - ${DEVICE_NAME_LOWER}_register_map.txt")
     message(STATUS "========================================")
     message(STATUS "")
@@ -119,7 +109,7 @@ function(modbus_generate_code)
             ${MODBUS_CODEGEN_SCHEMA}
             ${TEMPLATE_FILES}
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        COMMENT "Generating Modbus register code from ${MODBUS_GEN_CONFIG_FILE}"
+        COMMENT "Generating Modbus register macros from ${MODBUS_GEN_CONFIG_FILE}"
         VERBATIM
     )
 
@@ -131,7 +121,7 @@ function(modbus_generate_code)
 
     # Return generated files list if requested
     if(MODBUS_GEN_GENERATED_FILES)
-        set(${MODBUS_GEN_GENERATED_FILES} ${ALL_GENERATED_FILES} PARENT_SCOPE)
+        set(${MODBUS_GEN_GENERATED_FILES} ${GENERATED_HEADER} PARENT_SCOPE)
     endif()
 
     message(STATUS "Modbus code generation configured successfully")
@@ -141,7 +131,7 @@ endfunction()
 #[=============================================================================[
   modbus_add_generated_sources
 
-  Helper function to add generated Modbus sources to a target.
+  Helper function to add generated Modbus header directory to a target.
 
   Usage:
     modbus_add_generated_sources(
@@ -166,9 +156,6 @@ function(modbus_add_generated_sources)
     # Add dependency on codegen target
     add_dependencies(${MODBUS_ADD_TARGET} modbus_codegen)
 
-    # Add generated sources to target
-    target_sources(${MODBUS_ADD_TARGET} PRIVATE ${MODBUS_ADD_GENERATED_FILES})
-
-    message(STATUS "Added Modbus generated sources to target: ${MODBUS_ADD_TARGET}")
+    message(STATUS "Added Modbus generated dependency to target: ${MODBUS_ADD_TARGET}")
 
 endfunction()

@@ -18,45 +18,1473 @@ extern "C"
 {
 #endif
 
-    /**
-     * @brief Get Adc0Raw.
-     */
-    static inline DataPool_StatusType DataPool_Get_Adc0Raw(
-        DataPool_CtxType *ctx, uint16_t *out_val)
-    {
-        return DataPool_Read(ctx, DATA_POOL_ID_ADC0RAW,
-                             out_val, sizeof(uint16_t));
-    }
+/**
+ * @brief Get DigitalOutput0.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput0(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT0, out_val,
+                         sizeof(bool));
+}
 
-    /**
-     * @brief Set Adc0Raw.
-     */
-    static inline DataPool_StatusType DataPool_Set_Adc0Raw(
-        DataPool_CtxType *ctx, uint16_t in_val)
-    {
-        return DataPool_Write(ctx, DATA_POOL_ID_ADC0RAW,
-                              &in_val, sizeof(uint16_t));
-    }
+/**
+ * @brief Set DigitalOutput0.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput0(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT0, &in_val,
+                          sizeof(bool));
+}
 
-    /**
-     * @brief Get Adc0ScalingFactor.
-     */
-    static inline DataPool_StatusType DataPool_Get_Adc0ScalingFactor(
-        DataPool_CtxType *ctx, float *out_val)
-    {
-        return DataPool_Read(ctx, DATA_POOL_ID_ADC0SCALINGFACTOR,
-                             out_val, sizeof(float));
-    }
+/**
+ * @brief Get DigitalOutput1.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput1(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT1, out_val,
+                         sizeof(bool));
+}
 
-    /**
-     * @brief Set Adc0ScalingFactor.
-     */
-    static inline DataPool_StatusType DataPool_Set_Adc0ScalingFactor(
-        DataPool_CtxType *ctx, float in_val)
-    {
-        return DataPool_Write(ctx, DATA_POOL_ID_ADC0SCALINGFACTOR,
-                              &in_val, sizeof(float));
-    }
+/**
+ * @brief Set DigitalOutput1.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput1(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT1, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput2.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput2(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT2, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput2.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput2(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT2, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput3.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput3(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT3, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput3.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput3(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT3, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput4.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput4(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT4, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput4.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput4(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT4, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput5.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput5(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT5, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput5.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput5(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT5, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput6.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput6(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT6, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput6.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput6(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT6, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput7.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput7(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT7, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput7.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput7(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT7, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput8.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput8(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT8, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput8.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput8(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT8, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput9.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput9(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT9, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput9.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput9(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT9, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput10.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput10(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT10, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput10.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput10(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT10, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput11.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput11(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT11, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput11.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput11(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT11, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput12.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput12(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT12, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput12.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput12(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT12, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput13.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput13(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT13, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput13.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput13(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT13, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput14.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput14(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT14, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput14.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput14(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT14, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalOutput15.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalOutput15(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALOUTPUT15, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalOutput15.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalOutput15(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALOUTPUT15, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalInput0.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalInput0(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALINPUT0, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalInput0.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalInput0(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALINPUT0, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalInput1.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalInput1(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALINPUT1, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalInput1.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalInput1(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALINPUT1, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalInput2.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalInput2(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALINPUT2, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalInput2.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalInput2(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALINPUT2, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalInput3.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalInput3(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALINPUT3, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalInput3.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalInput3(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALINPUT3, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalInput4.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalInput4(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALINPUT4, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalInput4.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalInput4(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALINPUT4, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalInput5.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalInput5(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALINPUT5, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalInput5.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalInput5(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALINPUT5, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalInput6.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalInput6(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALINPUT6, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalInput6.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalInput6(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALINPUT6, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get DigitalInput7.
+ */
+static inline DataPool_StatusType DataPool_Get_DigitalInput7(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_DIGITALINPUT7, out_val,
+                         sizeof(bool));
+}
+
+/**
+ * @brief Set DigitalInput7.
+ */
+static inline DataPool_StatusType DataPool_Set_DigitalInput7(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_DIGITALINPUT7, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get Pwm0Enable.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm0Enable(DataPool_CtxType *ctx,
+                                                          bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM0ENABLE, out_val, sizeof(bool));
+}
+
+/**
+ * @brief Set Pwm0Enable.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm0Enable(DataPool_CtxType *ctx,
+                                                          bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM0ENABLE, &in_val, sizeof(bool));
+}
+
+/**
+ * @brief Get Pwm1Enable.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm1Enable(DataPool_CtxType *ctx,
+                                                          bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM1ENABLE, out_val, sizeof(bool));
+}
+
+/**
+ * @brief Set Pwm1Enable.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm1Enable(DataPool_CtxType *ctx,
+                                                          bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM1ENABLE, &in_val, sizeof(bool));
+}
+
+/**
+ * @brief Get Pwm2Enable.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm2Enable(DataPool_CtxType *ctx,
+                                                          bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM2ENABLE, out_val, sizeof(bool));
+}
+
+/**
+ * @brief Set Pwm2Enable.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm2Enable(DataPool_CtxType *ctx,
+                                                          bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM2ENABLE, &in_val, sizeof(bool));
+}
+
+/**
+ * @brief Get Pwm3Enable.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm3Enable(DataPool_CtxType *ctx,
+                                                          bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM3ENABLE, out_val, sizeof(bool));
+}
+
+/**
+ * @brief Set Pwm3Enable.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm3Enable(DataPool_CtxType *ctx,
+                                                          bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM3ENABLE, &in_val, sizeof(bool));
+}
+
+/**
+ * @brief Get RtcCommit.
+ */
+static inline DataPool_StatusType DataPool_Get_RtcCommit(DataPool_CtxType *ctx,
+                                                         bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_RTCCOMMIT, out_val, sizeof(bool));
+}
+
+/**
+ * @brief Set RtcCommit.
+ */
+static inline DataPool_StatusType DataPool_Set_RtcCommit(DataPool_CtxType *ctx,
+                                                         bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_RTCCOMMIT, &in_val, sizeof(bool));
+}
+
+/**
+ * @brief Get SntpCommit.
+ */
+static inline DataPool_StatusType DataPool_Get_SntpCommit(DataPool_CtxType *ctx,
+                                                          bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_SNTPCOMMIT, out_val, sizeof(bool));
+}
+
+/**
+ * @brief Set SntpCommit.
+ */
+static inline DataPool_StatusType DataPool_Set_SntpCommit(DataPool_CtxType *ctx,
+                                                          bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_SNTPCOMMIT, &in_val, sizeof(bool));
+}
+
+/**
+ * @brief Get ExtCircuitEn.
+ */
+static inline DataPool_StatusType DataPool_Get_ExtCircuitEn(
+    DataPool_CtxType *ctx, bool *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_EXTCIRCUITEN, out_val, sizeof(bool));
+}
+
+/**
+ * @brief Set ExtCircuitEn.
+ */
+static inline DataPool_StatusType DataPool_Set_ExtCircuitEn(
+    DataPool_CtxType *ctx, bool in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_EXTCIRCUITEN, &in_val,
+                          sizeof(bool));
+}
+
+/**
+ * @brief Get Pwm0Amplitude.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm0Amplitude(
+    DataPool_CtxType *ctx, uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM0AMPLITUDE, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Pwm0Amplitude.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm0Amplitude(
+    DataPool_CtxType *ctx, uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM0AMPLITUDE, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Pwm0Phase.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm0Phase(DataPool_CtxType *ctx,
+                                                         uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM0PHASE, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Pwm0Phase.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm0Phase(DataPool_CtxType *ctx,
+                                                         uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM0PHASE, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Pwm1Amplitude.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm1Amplitude(
+    DataPool_CtxType *ctx, uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM1AMPLITUDE, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Pwm1Amplitude.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm1Amplitude(
+    DataPool_CtxType *ctx, uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM1AMPLITUDE, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Pwm1Phase.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm1Phase(DataPool_CtxType *ctx,
+                                                         uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM1PHASE, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Pwm1Phase.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm1Phase(DataPool_CtxType *ctx,
+                                                         uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM1PHASE, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Pwm2Amplitude.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm2Amplitude(
+    DataPool_CtxType *ctx, uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM2AMPLITUDE, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Pwm2Amplitude.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm2Amplitude(
+    DataPool_CtxType *ctx, uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM2AMPLITUDE, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Pwm2Phase.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm2Phase(DataPool_CtxType *ctx,
+                                                         uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM2PHASE, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Pwm2Phase.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm2Phase(DataPool_CtxType *ctx,
+                                                         uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM2PHASE, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Pwm3Amplitude.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm3Amplitude(
+    DataPool_CtxType *ctx, uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM3AMPLITUDE, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Pwm3Amplitude.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm3Amplitude(
+    DataPool_CtxType *ctx, uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM3AMPLITUDE, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Pwm3Phase.
+ */
+static inline DataPool_StatusType DataPool_Get_Pwm3Phase(DataPool_CtxType *ctx,
+                                                         uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_PWM3PHASE, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Pwm3Phase.
+ */
+static inline DataPool_StatusType DataPool_Set_Pwm3Phase(DataPool_CtxType *ctx,
+                                                         uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_PWM3PHASE, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Adc0Raw.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc0Raw(DataPool_CtxType *ctx,
+                                                       uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC0RAW, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Adc0Raw.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc0Raw(DataPool_CtxType *ctx,
+                                                       uint16_t          in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC0RAW, &in_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Adc1Raw.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc1Raw(DataPool_CtxType *ctx,
+                                                       uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC1RAW, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Adc1Raw.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc1Raw(DataPool_CtxType *ctx,
+                                                       uint16_t          in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC1RAW, &in_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Adc2Raw.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc2Raw(DataPool_CtxType *ctx,
+                                                       uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC2RAW, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Adc2Raw.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc2Raw(DataPool_CtxType *ctx,
+                                                       uint16_t          in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC2RAW, &in_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Adc3Raw.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc3Raw(DataPool_CtxType *ctx,
+                                                       uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC3RAW, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Adc3Raw.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc3Raw(DataPool_CtxType *ctx,
+                                                       uint16_t          in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC3RAW, &in_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Adc0ScalingFactor.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc0ScalingFactor(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC0SCALINGFACTOR, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc0ScalingFactor.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc0ScalingFactor(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC0SCALINGFACTOR, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc0OffsetTerm.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc0OffsetTerm(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC0OFFSETTERM, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc0OffsetTerm.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc0OffsetTerm(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC0OFFSETTERM, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc0DeadZone.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc0DeadZone(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC0DEADZONE, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc0DeadZone.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc0DeadZone(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC0DEADZONE, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc1ScalingFactor.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc1ScalingFactor(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC1SCALINGFACTOR, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc1ScalingFactor.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc1ScalingFactor(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC1SCALINGFACTOR, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc1OffsetTerm.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc1OffsetTerm(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC1OFFSETTERM, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc1OffsetTerm.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc1OffsetTerm(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC1OFFSETTERM, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc1DeadZone.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc1DeadZone(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC1DEADZONE, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc1DeadZone.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc1DeadZone(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC1DEADZONE, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc2ScalingFactor.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc2ScalingFactor(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC2SCALINGFACTOR, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc2ScalingFactor.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc2ScalingFactor(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC2SCALINGFACTOR, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc2OffsetTerm.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc2OffsetTerm(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC2OFFSETTERM, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc2OffsetTerm.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc2OffsetTerm(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC2OFFSETTERM, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc2DeadZone.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc2DeadZone(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC2DEADZONE, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc2DeadZone.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc2DeadZone(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC2DEADZONE, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc3ScalingFactor.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc3ScalingFactor(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC3SCALINGFACTOR, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc3ScalingFactor.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc3ScalingFactor(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC3SCALINGFACTOR, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc3OffsetTerm.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc3OffsetTerm(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC3OFFSETTERM, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc3OffsetTerm.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc3OffsetTerm(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC3OFFSETTERM, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc3DeadZone.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc3DeadZone(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC3DEADZONE, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc3DeadZone.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc3DeadZone(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC3DEADZONE, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Key1.
+ */
+static inline DataPool_StatusType DataPool_Get_Key1(DataPool_CtxType *ctx,
+                                                    uint16_t         *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_KEY1, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Key1.
+ */
+static inline DataPool_StatusType DataPool_Set_Key1(DataPool_CtxType *ctx,
+                                                    uint16_t          in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_KEY1, &in_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Get Key2.
+ */
+static inline DataPool_StatusType DataPool_Get_Key2(DataPool_CtxType *ctx,
+                                                    uint16_t         *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_KEY2, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set Key2.
+ */
+static inline DataPool_StatusType DataPool_Set_Key2(DataPool_CtxType *ctx,
+                                                    uint16_t          in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_KEY2, &in_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Get SystemTickLow.
+ */
+static inline DataPool_StatusType DataPool_Get_SystemTickLow(
+    DataPool_CtxType *ctx, uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_SYSTEMTICKLOW, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set SystemTickLow.
+ */
+static inline DataPool_StatusType DataPool_Set_SystemTickLow(
+    DataPool_CtxType *ctx, uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_SYSTEMTICKLOW, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get SystemTickHigh.
+ */
+static inline DataPool_StatusType DataPool_Get_SystemTickHigh(
+    DataPool_CtxType *ctx, uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_SYSTEMTICKHIGH, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set SystemTickHigh.
+ */
+static inline DataPool_StatusType DataPool_Set_SystemTickHigh(
+    DataPool_CtxType *ctx, uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_SYSTEMTICKHIGH, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get RtcYear.
+ */
+static inline DataPool_StatusType DataPool_Get_RtcYear(DataPool_CtxType *ctx,
+                                                       uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_RTCYEAR, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set RtcYear.
+ */
+static inline DataPool_StatusType DataPool_Set_RtcYear(DataPool_CtxType *ctx,
+                                                       uint16_t          in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_RTCYEAR, &in_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Get RtcMonth.
+ */
+static inline DataPool_StatusType DataPool_Get_RtcMonth(DataPool_CtxType *ctx,
+                                                        uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_RTCMONTH, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set RtcMonth.
+ */
+static inline DataPool_StatusType DataPool_Set_RtcMonth(DataPool_CtxType *ctx,
+                                                        uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_RTCMONTH, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get RtcDay.
+ */
+static inline DataPool_StatusType DataPool_Get_RtcDay(DataPool_CtxType *ctx,
+                                                      uint16_t         *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_RTCDAY, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set RtcDay.
+ */
+static inline DataPool_StatusType DataPool_Set_RtcDay(DataPool_CtxType *ctx,
+                                                      uint16_t          in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_RTCDAY, &in_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Get RtcHour.
+ */
+static inline DataPool_StatusType DataPool_Get_RtcHour(DataPool_CtxType *ctx,
+                                                       uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_RTCHOUR, out_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Set RtcHour.
+ */
+static inline DataPool_StatusType DataPool_Set_RtcHour(DataPool_CtxType *ctx,
+                                                       uint16_t          in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_RTCHOUR, &in_val, sizeof(uint16_t));
+}
+
+/**
+ * @brief Get RtcMinute.
+ */
+static inline DataPool_StatusType DataPool_Get_RtcMinute(DataPool_CtxType *ctx,
+                                                         uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_RTCMINUTE, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set RtcMinute.
+ */
+static inline DataPool_StatusType DataPool_Set_RtcMinute(DataPool_CtxType *ctx,
+                                                         uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_RTCMINUTE, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get RtcSecond.
+ */
+static inline DataPool_StatusType DataPool_Get_RtcSecond(DataPool_CtxType *ctx,
+                                                         uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_RTCSECOND, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set RtcSecond.
+ */
+static inline DataPool_StatusType DataPool_Set_RtcSecond(DataPool_CtxType *ctx,
+                                                         uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_RTCSECOND, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get AppVersionMajor.
+ */
+static inline DataPool_StatusType DataPool_Get_AppVersionMajor(
+    DataPool_CtxType *ctx, uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_APPVERSIONMAJOR, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set AppVersionMajor.
+ */
+static inline DataPool_StatusType DataPool_Set_AppVersionMajor(
+    DataPool_CtxType *ctx, uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_APPVERSIONMAJOR, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get AppVersionMinor.
+ */
+static inline DataPool_StatusType DataPool_Get_AppVersionMinor(
+    DataPool_CtxType *ctx, uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_APPVERSIONMINOR, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set AppVersionMinor.
+ */
+static inline DataPool_StatusType DataPool_Set_AppVersionMinor(
+    DataPool_CtxType *ctx, uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_APPVERSIONMINOR, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get AppVersionPatch.
+ */
+static inline DataPool_StatusType DataPool_Get_AppVersionPatch(
+    DataPool_CtxType *ctx, uint16_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_APPVERSIONPATCH, out_val,
+                         sizeof(uint16_t));
+}
+
+/**
+ * @brief Set AppVersionPatch.
+ */
+static inline DataPool_StatusType DataPool_Set_AppVersionPatch(
+    DataPool_CtxType *ctx, uint16_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_APPVERSIONPATCH, &in_val,
+                          sizeof(uint16_t));
+}
+
+/**
+ * @brief Get AppBuildNumber.
+ */
+static inline DataPool_StatusType DataPool_Get_AppBuildNumber(
+    DataPool_CtxType *ctx, uint32_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_APPBUILDNUMBER, out_val,
+                         sizeof(uint32_t));
+}
+
+/**
+ * @brief Set AppBuildNumber.
+ */
+static inline DataPool_StatusType DataPool_Set_AppBuildNumber(
+    DataPool_CtxType *ctx, uint32_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_APPBUILDNUMBER, &in_val,
+                          sizeof(uint32_t));
+}
+
+/**
+ * @brief Get SntpServerIp.
+ */
+static inline DataPool_StatusType DataPool_Get_SntpServerIp(
+    DataPool_CtxType *ctx, uint32_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_SNTPSERVERIP, out_val,
+                         sizeof(uint32_t));
+}
+
+/**
+ * @brief Set SntpServerIp.
+ */
+static inline DataPool_StatusType DataPool_Set_SntpServerIp(
+    DataPool_CtxType *ctx, uint32_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_SNTPSERVERIP, &in_val,
+                          sizeof(uint32_t));
+}
+
+/**
+ * @brief Get LastOperationInfo.
+ */
+static inline DataPool_StatusType DataPool_Get_LastOperationInfo(
+    DataPool_CtxType *ctx, uint32_t *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_LASTOPERATIONINFO, out_val,
+                         sizeof(uint32_t));
+}
+
+/**
+ * @brief Set LastOperationInfo.
+ */
+static inline DataPool_StatusType DataPool_Set_LastOperationInfo(
+    DataPool_CtxType *ctx, uint32_t in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_LASTOPERATIONINFO, &in_val,
+                          sizeof(uint32_t));
+}
+
+/**
+ * @brief Get Adc0CalibratedValue.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc0CalibratedValue(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC0CALIBRATEDVALUE, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc0CalibratedValue.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc0CalibratedValue(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC0CALIBRATEDVALUE, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc1CalibratedValue.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc1CalibratedValue(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC1CALIBRATEDVALUE, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc1CalibratedValue.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc1CalibratedValue(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC1CALIBRATEDVALUE, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc2CalibratedValue.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc2CalibratedValue(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC2CALIBRATEDVALUE, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc2CalibratedValue.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc2CalibratedValue(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC2CALIBRATEDVALUE, &in_val,
+                          sizeof(float));
+}
+
+/**
+ * @brief Get Adc3CalibratedValue.
+ */
+static inline DataPool_StatusType DataPool_Get_Adc3CalibratedValue(
+    DataPool_CtxType *ctx, float *out_val)
+{
+    return DataPool_Read(ctx, DATA_POOL_ID_ADC3CALIBRATEDVALUE, out_val,
+                         sizeof(float));
+}
+
+/**
+ * @brief Set Adc3CalibratedValue.
+ */
+static inline DataPool_StatusType DataPool_Set_Adc3CalibratedValue(
+    DataPool_CtxType *ctx, float in_val)
+{
+    return DataPool_Write(ctx, DATA_POOL_ID_ADC3CALIBRATEDVALUE, &in_val,
+                          sizeof(float));
+}
 
 #ifdef __cplusplus
 }

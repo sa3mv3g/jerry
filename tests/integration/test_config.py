@@ -1,100 +1,100 @@
-"""
-Modbus Integration Test Configuration
+"""Modbus Integration Test Configuration.
 
-This module contains configuration settings for the pymodbus integration tests.
-Register addresses are sourced from config/jerry_registers.json via RegisterMap
-so they stay in sync with the firmware register map automatically.
-
-Connection parameters are resolved in this priority order:
-  1. pytest CLI options (--modbus-host, --modbus-port, --modbus-unit-id)
-  2. Environment variables (MODBUS_HOST, MODBUS_PORT, MODBUS_UNIT_ID)
-  3. Defaults defined below
-
-To override for a specific test run:
-    # Via CLI:
-    uv run pytest tests/integration/ -m hardware \\
-        --modbus-host 10.0.0.50 --modbus-unit-id 3
-
-    # Via environment:
-    MODBUS_HOST=10.0.0.50 MODBUS_UNIT_ID=3 uv run pytest tests/integration/ -m hardware
+Sourced from config/jerry_registers.json via RegisterMap so all addresses stay
+in sync with the firmware automatically.
 """
 
 import os
 
 from register_map import RegisterMap
 
-# ---------------------------------------------------------------------------
-# Target device configuration
-# Defaults can be overridden by environment variables or pytest CLI options.
-# ---------------------------------------------------------------------------
+# Target device connection defaults (overridable by CLI options or env vars)
 MODBUS_HOST = os.environ.get("MODBUS_HOST", "192.168.1.100")
 MODBUS_PORT = int(os.environ.get("MODBUS_PORT", "502"))
 MODBUS_UNIT_ID = int(os.environ.get("MODBUS_UNIT_ID", "1"))
 
-# Timeouts
-TIMEOUT = float(os.environ.get("MODBUS_TIMEOUT", "3.0"))  # seconds
-RECONNECT_DELAY = 1.0  # seconds
+TIMEOUT = float(os.environ.get("MODBUS_TIMEOUT", "3.0"))
+RECONNECT_DELAY = 1.0
 
-# ---------------------------------------------------------------------------
-# Register addresses — sourced from jerry_registers.json via RegisterMap.
-# Do NOT hardcode addresses here; use reg_map lookups so that address changes
-# in the JSON are automatically reflected in all tests.
-# ---------------------------------------------------------------------------
-_reg_map = RegisterMap()
+REG_MAP = RegisterMap()
 
-# Coils (FC01 read / FC05 write single / FC15 write multiple)
-COIL_SYSTEM_ENABLE = _reg_map.coil("digital_output_0")
-COIL_OUTPUT_1 = _reg_map.coil("digital_output_1")
-COIL_OUTPUT_2 = _reg_map.coil("digital_output_2")
-COIL_OUTPUT_3 = _reg_map.coil("digital_output_3")
-COIL_OUTPUT_4 = _reg_map.coil("digital_output_4")
-COIL_MIN_ADDR = 0
-COIL_MAX_ADDR = 4
+# Coils (FC01 / FC05 / FC15)
+COIL_DO_START = REG_MAP.coil("digital_output_0")
+COIL_DO_COUNT = 16
+COIL_DI_START = REG_MAP.coil("digital_input_0")
+COIL_DI_COUNT = 8
+COIL_PWM_EN_START = REG_MAP.coil("pwm_0_enable")
+COIL_PWM_EN_COUNT = 4
+COIL_RTC_COMMIT = REG_MAP.coil("rtc_commit")
+COIL_SNTP_COMMIT = REG_MAP.coil("sntp_commit")
+COIL_EXT_CIRCUIT_EN = REG_MAP.coil("ext_circuit_en")
+COIL_MIN_ADDR = REG_MAP.coil_min_addr()
+COIL_MAX_ADDR = REG_MAP.coil_max_addr()
 
 # Discrete Inputs (FC02)
-DI_INPUT_1 = _reg_map.di("digital_input_0")
-DI_INPUT_2 = _reg_map.di("digital_input_1")
-DI_INPUT_3 = _reg_map.di("digital_input_2")
-DI_INPUT_4 = _reg_map.di("digital_input_3")
-DI_MIN_ADDR = 0
-DI_MAX_ADDR = 4
+DI_START = REG_MAP.di("digital_input_0")
+DI_COUNT = len(REG_MAP.all_discrete_inputs())
+DI_MIN_ADDR = REG_MAP.di_min_addr()
+DI_MAX_ADDR = REG_MAP.di_max_addr()
 
-# Holding Registers (FC03, FC06, FC16)
-HR_DEVICE_ID = 0
-HR_FIRMWARE_VERSION = 1
-HR_SETPOINT_1 = _reg_map.hr("pwm_0_amplitude")
-HR_SETPOINT_2 = _reg_map.hr("pwm_1_amplitude")
-HR_CONTROL_MODE = 4
-HR_ALARM_THRESHOLD = 5
-HR_MIN_ADDR = 0
-HR_MAX_ADDR = 5
+# Holding Registers (FC03 / FC06 / FC16)
+HR_PWM_0_AMPLITUDE = REG_MAP.hr("pwm_0_amplitude")
+HR_PWM_0_PHASE = REG_MAP.hr("pwm_0_phase")
+HR_PWM_1_AMPLITUDE = REG_MAP.hr("pwm_1_amplitude")
+HR_PWM_1_PHASE = REG_MAP.hr("pwm_1_phase")
+HR_PWM_2_AMPLITUDE = REG_MAP.hr("pwm_2_amplitude")
+HR_PWM_2_PHASE = REG_MAP.hr("pwm_2_phase")
+HR_PWM_3_AMPLITUDE = REG_MAP.hr("pwm_3_amplitude")
+HR_PWM_3_PHASE = REG_MAP.hr("pwm_3_phase")
 
-# Application Version Holding Registers (FC03, read-only mirrors of input registers)
-HR_APP_VERSION_MAJOR = _reg_map.hr("app_version_major")
-HR_APP_VERSION_MINOR = _reg_map.hr("app_version_minor")
-HR_APP_VERSION_PATCH = _reg_map.hr("app_version_patch")
-HR_APP_BUILD_NUMBER = _reg_map.hr("app_build_number")
-HR_APP_BUILD_NUMBER_LOW = HR_APP_BUILD_NUMBER + 1
-HR_APP_BUILD_NUMBER_SIZE = _reg_map.hr_size("app_build_number")
+HR_ADC_0_VALUE = REG_MAP.hr("adc_0_value")
+HR_ADC_1_VALUE = REG_MAP.hr("adc_1_value")
+HR_ADC_2_VALUE = REG_MAP.hr("adc_2_value")
+HR_ADC_3_VALUE = REG_MAP.hr("adc_3_value")
+
+HR_KEY1 = REG_MAP.hr("key1")
+HR_KEY2 = REG_MAP.hr("key2")
+HR_SYSTEM_TICK_LOW = REG_MAP.hr("system_tick_low")
+HR_SYSTEM_TICK_HIGH = REG_MAP.hr("system_tick_high")
+
+HR_RTC_YEAR = REG_MAP.hr("rtc_year")
+HR_RTC_MONTH = REG_MAP.hr("rtc_month")
+HR_RTC_DAY = REG_MAP.hr("rtc_day")
+HR_RTC_HOUR = REG_MAP.hr("rtc_hour")
+HR_RTC_MINUTE = REG_MAP.hr("rtc_minute")
+HR_RTC_SECOND = REG_MAP.hr("rtc_second")
+
+HR_APP_VERSION_MAJOR = REG_MAP.hr("app_version_major")
+HR_APP_VERSION_MINOR = REG_MAP.hr("app_version_minor")
+HR_APP_VERSION_PATCH = REG_MAP.hr("app_version_patch")
+HR_APP_BUILD_NUMBER = REG_MAP.hr("app_build_number")
+HR_APP_BUILD_NUMBER_SIZE = REG_MAP.hr_size("app_build_number")
+HR_SNTP_SERVER_IP = REG_MAP.hr("sntp_server_ip")
+HR_SNTP_SERVER_IP_SIZE = REG_MAP.hr_size("sntp_server_ip")
+HR_LAST_OPERATION_INFO = REG_MAP.hr("last_operation_info")
+HR_LAST_OPERATION_INFO_SIZE = REG_MAP.hr_size("last_operation_info")
+
+HR_MIN_ADDR = REG_MAP.hr_min_addr()
+HR_MAX_ADDR = REG_MAP.hr_max_addr()
 
 # Input Registers (FC04)
-IR_TEMPERATURE = 0
-IR_HUMIDITY = 2
-IR_PRESSURE = 4
-IR_ADC_VALUE = _reg_map.ir("adc_0_value")
-IR_UPTIME = 7
-IR_MIN_ADDR = 0
-IR_MAX_ADDR = 8
+IR_ADC_0_VALUE = REG_MAP.ir("adc_0_value")
+IR_ADC_1_VALUE = REG_MAP.ir("adc_1_value")
+IR_ADC_2_VALUE = REG_MAP.ir("adc_2_value")
+IR_ADC_3_VALUE = REG_MAP.ir("adc_3_value")
+IR_ADC_0_CALIBRATED = REG_MAP.ir("adc_0_calibrated_value")
+IR_ADC_1_CALIBRATED = REG_MAP.ir("adc_1_calibrated_value")
+IR_ADC_2_CALIBRATED = REG_MAP.ir("adc_2_calibrated_value")
+IR_ADC_3_CALIBRATED = REG_MAP.ir("adc_3_calibrated_value")
+IR_APP_VERSION_MAJOR = REG_MAP.ir("app_version_major")
+IR_APP_VERSION_MINOR = REG_MAP.ir("app_version_minor")
+IR_APP_VERSION_PATCH = REG_MAP.ir("app_version_patch")
+IR_APP_BUILD_NUMBER = REG_MAP.ir("app_build_number")
+IR_APP_BUILD_NUMBER_SIZE = REG_MAP.ir_size("app_build_number")
+IR_MIN_ADDR = REG_MAP.ir_min_addr()
+IR_MAX_ADDR = REG_MAP.ir_max_addr()
 
-# Application Version Input Registers (FC04, read-only)
-IR_APP_VERSION_MAJOR = _reg_map.ir("app_version_major")
-IR_APP_VERSION_MINOR = _reg_map.ir("app_version_minor")
-IR_APP_VERSION_PATCH = _reg_map.ir("app_version_patch")
-IR_APP_BUILD_NUMBER = _reg_map.ir("app_build_number")
-IR_APP_BUILD_NUMBER_LOW = IR_APP_BUILD_NUMBER + 1
-IR_APP_BUILD_NUMBER_SIZE = _reg_map.ir_size("app_build_number")
-
-# Test limits
+# Modbus protocol limits
 MAX_COILS_READ = 2000
 MAX_COILS_WRITE = 1968
 MAX_REGISTERS_READ = 125

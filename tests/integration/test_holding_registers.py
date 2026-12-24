@@ -1,395 +1,516 @@
-"""
-Modbus Holding Registers Integration Tests
+"""Modbus Holding Registers Integration Tests (FC03, FC06, FC16).
 
-Tests for reading and writing holding registers (FC03, FC06, FC16).
+Covers all 40 holding registers declared in config/jerry_registers.json:
+  - 0..7     pwm_0..3_amplitude / pwm_0..3_phase (with bounds checks)
+  - 100..103 adc_0..3_value                      (read-only mirrors)
+  - 104..127 adc_0..3 scale_factor/offset/dead_zone (float32, 2 regs each)
+  - 128..129 key1 / key2                         (write-only unlock sequence)
+  - 200..201 system_tick_low / high              (read-only monotonic counter)
+  - 210..215 rtc_year..second                    (with bounds + rtc_commit)
+  - 300..304 app_version_major..app_build_number (read-only silent-ignore)
+  - 305..306 sntp_server_ip                      (uint32, 2 regs)
+  - 307..308 last_operation_info                 (uint32, 2 regs)
+  - Address gaps and out-of-range checks
 """
+
+import time
 
 import pytest
-
+from register_map import (
+    pack_float32_to_registers,
+    pack_uint32_to_registers,
+    unpack_registers_to_float32,
+    unpack_registers_to_uint32,
+)
 from test_config import (
-    HR_DEVICE_ID,
-    HR_SETPOINT_1,
-    HR_SETPOINT_2,
-    HR_MIN_ADDR,
-    HR_MAX_ADDR,
+    COIL_RTC_COMMIT,
+    HR_ADC_0_VALUE,
+    HR_APP_BUILD_NUMBER,
+    HR_APP_BUILD_NUMBER_SIZE,
     HR_APP_VERSION_MAJOR,
     HR_APP_VERSION_MINOR,
     HR_APP_VERSION_PATCH,
-    HR_APP_BUILD_NUMBER,
-    HR_APP_BUILD_NUMBER_SIZE,
-    MAX_REGISTERS_READ,
+    HR_LAST_OPERATION_INFO,
+    HR_LAST_OPERATION_INFO_SIZE,
+    HR_MAX_ADDR,
+    HR_PWM_0_AMPLITUDE,
+    HR_PWM_0_PHASE,
+    HR_PWM_1_AMPLITUDE,
+    HR_PWM_1_PHASE,
+    HR_PWM_2_AMPLITUDE,
+    HR_PWM_2_PHASE,
+    HR_PWM_3_AMPLITUDE,
+    HR_PWM_3_PHASE,
+    HR_RTC_DAY,
+    HR_RTC_HOUR,
+    HR_RTC_MINUTE,
+    HR_RTC_MONTH,
+    HR_RTC_SECOND,
+    HR_RTC_YEAR,
+    HR_SNTP_SERVER_IP,
+    HR_SNTP_SERVER_IP_SIZE,
+    HR_SYSTEM_TICK_LOW,
+    REG_MAP,
 )
 
-
-@pytest.mark.hardware
-class TestReadHoldingRegisters:
-    """Tests for Read Holding Registers (FC03)."""
-
-    def test_read_single_holding_register(self, modbus_client, unit_id):
-        """Test reading a single holding register."""
-        result = modbus_client.read_holding_registers(
-            address=HR_DEVICE_ID, count=1, device_id=unit_id
-        )
-
-        assert not result.isError(), f"Read failed: {result}"
-        assert len(result.registers) == 1
-
-    def test_read_multiple_holding_registers(self, modbus_client, unit_id):
-        """Test reading multiple holding registers."""
-        count = HR_MAX_ADDR - HR_MIN_ADDR + 1
-        result = modbus_client.read_holding_registers(
-            address=HR_MIN_ADDR, count=count, device_id=unit_id
-        )
-
-        assert not result.isError(), f"Read failed: {result}"
-        assert len(result.registers) == count
-
-    def test_read_holding_register_device_id(self, modbus_client, unit_id):
-        """Test reading device ID register."""
-        result = modbus_client.read_holding_registers(
-            address=HR_DEVICE_ID, count=1, device_id=unit_id
-        )
-
-        assert not result.isError()
-        # Device ID should be a valid value
-        assert 0 <= result.registers[0] <= 65535
-
-    def test_read_holding_register_invalid_address(self, modbus_client, unit_id):
-        """Test reading from invalid address returns exception."""
-        result = modbus_client.read_holding_registers(
-            address=65535,  # Invalid address
-            count=1,
-            device_id=unit_id,
-        )
-
-        # Should return Modbus exception (illegal data address)
-        assert result.isError()
-
-    def test_read_holding_registers_max_quantity(self, modbus_client, unit_id):
-        """Test reading maximum allowed registers (125)."""
-        # This test may fail if device doesn't have 125 consecutive registers
-        result = modbus_client.read_holding_registers(
-            address=0, count=MAX_REGISTERS_READ, device_id=unit_id
-        )
-
-        # Either succeeds or returns illegal data address
-        # (depending on device register map)
-        if not result.isError():
-            assert len(result.registers) == MAX_REGISTERS_READ
+ALL_HOLDING_REGS = REG_MAP.all_holding_registers()
+READABLE_HOLDING_REGS = [
+    r for r in ALL_HOLDING_REGS if r["name"] not in ("key1", "key2")
+]
+PWM_AMP_REGS = [
+    HR_PWM_0_AMPLITUDE,
+    HR_PWM_1_AMPLITUDE,
+    HR_PWM_2_AMPLITUDE,
+    HR_PWM_3_AMPLITUDE,
+]
+PWM_PHASE_REGS = [
+    HR_PWM_0_PHASE,
+    HR_PWM_1_PHASE,
+    HR_PWM_2_PHASE,
+    HR_PWM_3_PHASE,
+]
+ADC_CAL_GROUPS = [
+    (ch, REG_MAP.hr(f"adc_{ch}_scale_factor")) for ch in range(4)
+]
+ADC_CHANNEL_COUNT = 4
+FLOAT_TOL = 1e-5
+RTC_YEAR_MIN = 2000
+RTC_YEAR_MAX = 2099
+RTC_MONTH_MAX = 12
+RTC_DAY_MAX = 31
+RTC_HOUR_MAX = 23
+RTC_MIN_SEC_MAX = 59
+RTC_COMMIT_MAX_DRIFT_SEC = 5
+VERSION_REG_COUNT = 5
+EPOCH_MIN_2020 = 1_577_836_800
+EPOCH_MAX_2100 = 4_102_444_800
 
 
 @pytest.mark.hardware
-class TestWriteSingleRegister:
-    """Tests for Write Single Register (FC06)."""
+class TestReadAllHoldingRegisters:
+    """Tests that every readable holding register in JSON responds to FC03."""
 
-    def test_write_single_register(self, modbus_client, unit_id):
-        """Test writing a single register."""
-        test_value = 1234
-
-        # Write value
-        result = modbus_client.write_register(
-            address=HR_SETPOINT_1, value=test_value, device_id=unit_id
+    @pytest.mark.parametrize(
+        "reg",
+        READABLE_HOLDING_REGS,
+        ids=[f"{r['address']}_{r['name']}" for r in READABLE_HOLDING_REGS],
+    )
+    def test_read_each_holding_register(self, modbus_client, unit_id, reg):
+        """Every readable holding register succeeds on FC03."""
+        size = reg.get("size", 1)
+        result = modbus_client.read_holding_registers(
+            address=reg["address"], count=size, device_id=unit_id
         )
-
-        assert not result.isError(), f"Write failed: {result}"
-
-        # Read back and verify
-        read_result = modbus_client.read_holding_registers(
-            address=HR_SETPOINT_1, count=1, device_id=unit_id
+        assert not result.isError(), (
+            f"Read HR {reg['name']}@{reg['address']} failed: {result}"
         )
+        assert len(result.registers) == size
 
-        assert not read_result.isError()
-        assert read_result.registers[0] == test_value
-
-    def test_write_single_register_zero(self, modbus_client, unit_id):
-        """Test writing zero to a register."""
-        result = modbus_client.write_register(
-            address=HR_SETPOINT_1, value=0, device_id=unit_id
+    @pytest.mark.parametrize(
+        "addr,count",
+        [
+            (8, 1),
+            (50, 1),
+            (99, 1),
+            (130, 1),
+            (199, 1),
+            (202, 1),
+            (209, 1),
+            (216, 1),
+            (299, 1),
+            (HR_MAX_ADDR + 1, 1),
+            (65535, 1),
+        ],
+        ids=[
+            "gap_8",
+            "gap_50",
+            "gap_99",
+            "gap_130",
+            "gap_199",
+            "gap_202",
+            "gap_209",
+            "gap_216",
+            "gap_299",
+            "past_max",
+            "addr_65535",
+        ],
+    )
+    def test_read_gap_or_invalid_address_rejected(
+        self, modbus_client, unit_id, addr, count
+    ):
+        """Reading gap or out-of-range holding registers returns an error."""
+        result = modbus_client.read_holding_registers(
+            address=addr, count=count, device_id=unit_id
         )
-
-        assert not result.isError()
-
-        # Verify
-        read_result = modbus_client.read_holding_registers(
-            address=HR_SETPOINT_1, count=1, device_id=unit_id
-        )
-
-        assert read_result.registers[0] == 0
-
-    def test_write_single_register_max_value(self, modbus_client, unit_id):
-        """Test writing maximum value (65535) to a register."""
-        result = modbus_client.write_register(
-            address=HR_SETPOINT_1, value=65535, device_id=unit_id
-        )
-
-        assert not result.isError()
-
-        # Verify
-        read_result = modbus_client.read_holding_registers(
-            address=HR_SETPOINT_1, count=1, device_id=unit_id
-        )
-
-        assert read_result.registers[0] == 65535
-
-    def test_write_single_register_invalid_address(self, modbus_client, unit_id):
-        """Test writing to invalid address returns exception."""
-        result = modbus_client.write_register(address=65535, value=100, device_id=unit_id)
-
         assert result.isError()
 
 
 @pytest.mark.hardware
-class TestWriteMultipleRegisters:
-    """Tests for Write Multiple Registers (FC16)."""
+class TestPwmHoldingRegisters:
+    """Tests for PWM channels 0..3 amplitude and phase (HR 0..7)."""
 
-    def test_write_multiple_registers(self, modbus_client, unit_id):
-        """Test writing multiple registers."""
-        test_values = [100, 200, 300]
+    @pytest.mark.parametrize("ch,addr", enumerate(PWM_AMP_REGS))
+    def test_pwm_amplitude_valid_values(
+        self, modbus_client, unit_id, ch, addr
+    ):
+        """Each PWM amplitude accepts 0..10000 and reads back accurately."""
+        try:
+            for val in (0, 2500, 5000, 10000):
+                res = modbus_client.write_register(
+                    address=addr, value=val, device_id=unit_id
+                )
+                assert not res.isError(), f"PWM{ch} amp={val} failed: {res}"
+                rb = modbus_client.read_holding_registers(
+                    address=addr, count=1, device_id=unit_id
+                )
+                assert not rb.isError()
+                assert rb.registers[0] == val
+        finally:
+            modbus_client.write_register(
+                address=addr, value=0, device_id=unit_id
+            )
 
-        result = modbus_client.write_registers(
-            address=HR_SETPOINT_1, values=test_values, device_id=unit_id
+    @pytest.mark.parametrize("ch,addr", enumerate(PWM_AMP_REGS))
+    @pytest.mark.parametrize("bad_val", [10001, 65535])
+    def test_pwm_amplitude_out_of_range_rejected(
+        self, modbus_client, unit_id, ch, addr, bad_val
+    ):
+        """PWM amplitude > 10000 returns Illegal Data Value."""
+        res = modbus_client.write_register(
+            address=addr, value=bad_val, device_id=unit_id
         )
+        assert res.isError(), f"PWM{ch} accepted invalid amp {bad_val}"
 
-        assert not result.isError(), f"Write failed: {result}"
+    @pytest.mark.parametrize("ch,addr", enumerate(PWM_PHASE_REGS))
+    def test_pwm_phase_valid_values(self, modbus_client, unit_id, ch, addr):
+        """Each PWM phase accepts 0..360 and 65535 (Linear DC mode)."""
+        try:
+            for val in (0, 90, 180, 360, 0xFFFF):
+                res = modbus_client.write_register(
+                    address=addr, value=val, device_id=unit_id
+                )
+                assert not res.isError(), f"PWM{ch} phase={val} failed: {res}"
+                rb = modbus_client.read_holding_registers(
+                    address=addr, count=1, device_id=unit_id
+                )
+                assert not rb.isError()
+                assert rb.registers[0] == val
+        finally:
+            modbus_client.write_register(
+                address=addr, value=0, device_id=unit_id
+            )
 
-        # Read back and verify
-        read_result = modbus_client.read_holding_registers(
-            address=HR_SETPOINT_1, count=len(test_values), device_id=unit_id
+    @pytest.mark.parametrize("ch,addr", enumerate(PWM_PHASE_REGS))
+    @pytest.mark.parametrize("bad_val", [361, 1000, 65534])
+    def test_pwm_phase_out_of_range_rejected(
+        self, modbus_client, unit_id, ch, addr, bad_val
+    ):
+        """PWM phase in 361..65534 returns Illegal Data Value."""
+        res = modbus_client.write_register(
+            address=addr, value=bad_val, device_id=unit_id
         )
+        assert res.isError(), f"PWM{ch} accepted invalid phase {bad_val}"
 
-        assert not read_result.isError()
-        assert read_result.registers == test_values
-
-    def test_write_multiple_registers_single(self, modbus_client, unit_id):
-        """Test writing single register using FC16."""
-        test_value = [5678]
-
-        result = modbus_client.write_registers(
-            address=HR_SETPOINT_2, values=test_value, device_id=unit_id
-        )
-
-        assert not result.isError()
-
-    def test_write_multiple_registers_invalid_address(self, modbus_client, unit_id):
-        """Test writing to invalid address range."""
-        result = modbus_client.write_registers(
-            address=65530, values=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], device_id=unit_id
-        )
-
-        assert result.isError()
+    def test_pwm_all_channels_bulk_write_read(self, modbus_client, unit_id):
+        """FC16 writes all 8 PWM registers (HR 0..7) and FC03 verifies them."""
+        values = [1000, 0, 2000, 90, 3000, 180, 4000, 270]
+        try:
+            res = modbus_client.write_registers(
+                address=HR_PWM_0_AMPLITUDE, values=values, device_id=unit_id
+            )
+            assert not res.isError(), f"Bulk PWM write failed: {res}"
+            rb = modbus_client.read_holding_registers(
+                address=HR_PWM_0_AMPLITUDE, count=8, device_id=unit_id
+            )
+            assert not rb.isError()
+            assert rb.registers == values
+        finally:
+            modbus_client.write_registers(
+                address=HR_PWM_0_AMPLITUDE, values=[0] * 8, device_id=unit_id
+            )
 
 
 @pytest.mark.hardware
-class TestAppVersionRegisters:
-    """Tests for application version and build number holding registers (FC03).
+class TestAdcHoldingRegisters:
+    """Tests for ADC raw mirrors (HR 100..103) and calibration (104..127)."""
 
-    These registers are read-only mirrors of the input registers.
-    Addresses: HR 300 (major), 301 (minor), 302 (patch), 303-304 (build number).
-    """
+    def test_read_adc_raw_mirrors_bulk(self, modbus_client, unit_id):
+        """Bulk FC03 read of ADC raw mirrors (HR 100..103) succeeds."""
+        res = modbus_client.read_holding_registers(
+            address=HR_ADC_0_VALUE, count=ADC_CHANNEL_COUNT, device_id=unit_id
+        )
+        assert not res.isError()
+        assert len(res.registers) == ADC_CHANNEL_COUNT
 
-    def test_read_version_major(self, modbus_client, unit_id):
-        """Test reading application version major from holding register 300."""
-        result = modbus_client.read_holding_registers(
-            address=HR_APP_VERSION_MAJOR,
-            count=1,
-            device_id=unit_id,
+    def test_write_adc_raw_mirror_rejected(self, modbus_client, unit_id):
+        """ADC raw mirror registers (HR 100..103) reject writes."""
+        res = modbus_client.write_register(
+            address=HR_ADC_0_VALUE, value=123, device_id=unit_id
+        )
+        assert res.isError()
+
+    @pytest.mark.parametrize(
+        "ch,scale_addr",
+        ADC_CAL_GROUPS,
+        ids=[f"adc_{ch}" for ch in range(4)],
+    )
+    def test_adc_calibration_ram_roundtrip(
+        self, modbus_client, unit_id, ch, scale_addr
+    ):
+        """All 4 ADC calibration float triplets round-trip in RAM via FC16."""
+        orig_res = modbus_client.read_holding_registers(
+            address=scale_addr, count=6, device_id=unit_id
+        )
+        assert not orig_res.isError()
+        orig_regs = list(orig_res.registers)
+
+        test_scale = 2.5 + ch
+        test_offset = -0.25 * (ch + 1)
+        test_dead = 0.05 * (ch + 1)
+        payload = (
+            pack_float32_to_registers(test_scale)
+            + pack_float32_to_registers(test_offset)
+            + pack_float32_to_registers(test_dead)
         )
 
-        assert not result.isError(), f"Read HR {HR_APP_VERSION_MAJOR} failed: {result}"
-        assert len(result.registers) == 1
-        # Major version must be a valid uint16 (0–65535)
-        assert 0 <= result.registers[0] <= 65535
+        try:
+            w_res = modbus_client.write_registers(
+                address=scale_addr, values=payload, device_id=unit_id
+            )
+            assert not w_res.isError(), f"ADC{ch} cal write failed: {w_res}"
 
-    def test_read_version_minor(self, modbus_client, unit_id):
-        """Test reading application version minor from holding register 301."""
-        result = modbus_client.read_holding_registers(
-            address=HR_APP_VERSION_MINOR,
-            count=1,
-            device_id=unit_id,
+            r_res = modbus_client.read_holding_registers(
+                address=scale_addr, count=6, device_id=unit_id
+            )
+            assert not r_res.isError()
+            got_scale = unpack_registers_to_float32(r_res.registers[0:2])
+            got_offset = unpack_registers_to_float32(r_res.registers[2:4])
+            got_dead = unpack_registers_to_float32(r_res.registers[4:6])
+
+            assert abs(got_scale - test_scale) < FLOAT_TOL
+            assert abs(got_offset - test_offset) < FLOAT_TOL
+            assert abs(got_dead - test_dead) < FLOAT_TOL
+        finally:
+            modbus_client.write_registers(
+                address=scale_addr, values=orig_regs, device_id=unit_id
+            )
+
+    @pytest.mark.parametrize(
+        "bad_scale",
+        [0.0, -1.0, 100.1, float("nan"), float("inf")],
+        ids=["zero", "negative", "above_max", "nan", "inf"],
+    )
+    def test_adc_scale_factor_bounds_enforced(
+        self, modbus_client, unit_id, bad_scale
+    ):
+        """Data Pool rejects out-of-range/NaN/Inf scale factors."""
+        scale_addr = REG_MAP.hr("adc_0_scale_factor")
+        regs = pack_float32_to_registers(bad_scale)
+        res = modbus_client.write_registers(
+            address=scale_addr, values=regs, device_id=unit_id
         )
+        assert res.isError(), f"Expected rejection for scale={bad_scale}"
 
-        assert not result.isError(), f"Read HR {HR_APP_VERSION_MINOR} failed: {result}"
-        assert 0 <= result.registers[0] <= 65535
 
-    def test_read_version_patch(self, modbus_client, unit_id):
-        """Test reading application version patch from holding register 302."""
-        result = modbus_client.read_holding_registers(
-            address=HR_APP_VERSION_PATCH,
-            count=1,
-            device_id=unit_id,
+@pytest.mark.hardware
+class TestSystemTickAndRtcRegisters:
+    """Tests for system tick (HR 200..201) and RTC (HR 210..215)."""
+
+    def test_system_tick_advances(self, modbus_client, unit_id):
+        """System tick (HR 200..201) increases over time and is read-only."""
+        r1 = modbus_client.read_holding_registers(
+            address=HR_SYSTEM_TICK_LOW, count=2, device_id=unit_id
         )
+        assert not r1.isError()
+        tick1 = (r1.registers[1] << 16) | r1.registers[0]
 
-        assert not result.isError(), f"Read HR {HR_APP_VERSION_PATCH} failed: {result}"
-        assert 0 <= result.registers[0] <= 65535
+        time.sleep(0.05)
 
-    def test_read_build_number(self, modbus_client, unit_id):
-        """Test reading 32-bit build number (Unix timestamp) from HR 303-304.
-
-        The build number is stored big-endian across two consecutive registers:
-          HR 303 = high 16 bits
-          HR 304 = low  16 bits
-        Reconstructed as: (high << 16) | low
-        """
-        result = modbus_client.read_holding_registers(
-            address=HR_APP_BUILD_NUMBER,
-            count=HR_APP_BUILD_NUMBER_SIZE,
-            device_id=unit_id,
+        r2 = modbus_client.read_holding_registers(
+            address=HR_SYSTEM_TICK_LOW, count=2, device_id=unit_id
         )
+        assert not r2.isError()
+        tick2 = (r2.registers[1] << 16) | r2.registers[0]
+        assert tick2 > tick1
 
-        assert not result.isError(), f"Read HR {HR_APP_BUILD_NUMBER} failed: {result}"
-        assert len(result.registers) == HR_APP_BUILD_NUMBER_SIZE
-
-        high = result.registers[0]
-        low = result.registers[1]
-        build_number = (high << 16) | low
-
-        # Build number is a Unix timestamp — must be > 0 and a plausible epoch value
-        # (> 2020-01-01 = 1577836800, < 2100-01-01 = 4102444800)
-        assert build_number > 1_577_836_800, (
-            f"Build number {build_number} is too small to be a valid Unix timestamp"
+        w_res = modbus_client.write_register(
+            address=HR_SYSTEM_TICK_LOW, value=0, device_id=unit_id
         )
-        assert build_number < 4_102_444_800, (
-            f"Build number {build_number} is too large to be a valid Unix timestamp"
+        assert w_res.isError()
+
+    def test_rtc_read_and_commit_roundtrip(self, modbus_client, unit_id):
+        """RTC registers (HR 210..215) read valid fields and commit via coil."""
+        orig = modbus_client.read_holding_registers(
+            address=HR_RTC_YEAR, count=6, device_id=unit_id
         )
+        assert not orig.isError()
+        orig_regs = list(orig.registers)
+        assert RTC_YEAR_MIN <= orig_regs[0] <= RTC_YEAR_MAX
+        assert 1 <= orig_regs[1] <= RTC_MONTH_MAX
+        assert 1 <= orig_regs[2] <= RTC_DAY_MAX
+        assert 0 <= orig_regs[3] <= RTC_HOUR_MAX
+        assert 0 <= orig_regs[4] <= RTC_MIN_SEC_MAX
+        assert 0 <= orig_regs[5] <= RTC_MIN_SEC_MAX
+
+        target = [2026, 6, 15, 12, 30, 0]
+        try:
+            w_res = modbus_client.write_registers(
+                address=HR_RTC_YEAR, values=target, device_id=unit_id
+            )
+            assert not w_res.isError()
+            c_res = modbus_client.write_coil(
+                address=COIL_RTC_COMMIT, value=True, device_id=unit_id
+            )
+            assert not c_res.isError()
+
+            rb = modbus_client.read_holding_registers(
+                address=HR_RTC_YEAR, count=6, device_id=unit_id
+            )
+            assert not rb.isError()
+            assert rb.registers[0:5] == target[0:5]
+            assert 0 <= rb.registers[5] <= RTC_COMMIT_MAX_DRIFT_SEC
+        finally:
+            modbus_client.write_registers(
+                address=HR_RTC_YEAR, values=orig_regs, device_id=unit_id
+            )
+            modbus_client.write_coil(
+                address=COIL_RTC_COMMIT, value=True, device_id=unit_id
+            )
+
+    @pytest.mark.parametrize(
+        "addr,bad_val",
+        [
+            (HR_RTC_YEAR, 1999),
+            (HR_RTC_YEAR, 2100),
+            (HR_RTC_MONTH, 0),
+            (HR_RTC_MONTH, 13),
+            (HR_RTC_DAY, 0),
+            (HR_RTC_DAY, 32),
+            (HR_RTC_HOUR, 24),
+            (HR_RTC_MINUTE, 60),
+            (HR_RTC_SECOND, 60),
+        ],
+    )
+    def test_rtc_out_of_range_rejected(
+        self, modbus_client, unit_id, addr, bad_val
+    ):
+        """Out-of-range RTC register writes return Illegal Data Value."""
+        res = modbus_client.write_register(
+            address=addr, value=bad_val, device_id=unit_id
+        )
+        assert res.isError()
+
+
+@pytest.mark.hardware
+class TestVersionSntpAndDiagRegisters:
+    """Tests for version (300..304), SNTP IP (305..306), and diag (307..308)."""
 
     def test_read_all_version_registers(self, modbus_client, unit_id):
-        """Test reading all 5 version registers in a single FC03 request (HR 300-304)."""
+        """Bulk FC03 read of HR 300..304 returns valid version and epoch."""
         result = modbus_client.read_holding_registers(
             address=HR_APP_VERSION_MAJOR,
-            count=5,  # major, minor, patch, build_high, build_low
+            count=VERSION_REG_COUNT,
             device_id=unit_id,
         )
+        assert not result.isError()
+        assert len(result.registers) == VERSION_REG_COUNT
+        build_number = unpack_registers_to_uint32(result.registers[3:5])
+        assert EPOCH_MIN_2020 < build_number < EPOCH_MAX_2100
 
-        assert not result.isError(), f"Bulk read of version registers failed: {result}"
-        assert len(result.registers) == 5
-
-        major = result.registers[0]
-        minor = result.registers[1]
-        patch = result.registers[2]
-        build_number = (result.registers[3] << 16) | result.registers[4]
-
-        print(
-            f"\n  Firmware version: {major}.{minor}.{patch}"
-            f"  Build number: {build_number}"
+    @pytest.mark.parametrize(
+        "addr",
+        [HR_APP_VERSION_MAJOR, HR_APP_VERSION_MINOR, HR_APP_VERSION_PATCH],
+    )
+    def test_write_version_silently_ignored(self, modbus_client, unit_id, addr):
+        """Writing version registers succeeds without modifying their value."""
+        before = modbus_client.read_holding_registers(
+            address=addr, count=1, device_id=unit_id
         )
-
-        assert 0 <= major <= 65535
-        assert 0 <= minor <= 65535
-        assert 0 <= patch <= 65535
-        assert build_number > 0
-
-    def test_write_version_major_is_silently_ignored(self, modbus_client, unit_id):
-        """Test that writing to version major register is silently ignored (read-only).
-
-        The device accepts the write (returns EXCEPTION_NONE) but the value
-        is not stored — a subsequent read must return the original firmware value.
-        """
-        # Read current value
-        read_before = modbus_client.read_holding_registers(
-            address=HR_APP_VERSION_MAJOR,
-            count=1,
-            device_id=unit_id,
+        assert not before.isError()
+        w_res = modbus_client.write_register(
+            address=addr, value=0xBEEF, device_id=unit_id
         )
-        assert not read_before.isError()
-        original_value = read_before.registers[0]
+        assert not w_res.isError()
+        after = modbus_client.read_holding_registers(
+            address=addr, count=1, device_id=unit_id
+        )
+        assert not after.isError()
+        assert after.registers == before.registers
 
-        # Attempt to write a different value
-        write_result = modbus_client.write_register(
-            address=HR_APP_VERSION_MAJOR,
-            value=0xBEEF,
-            device_id=unit_id,
-        )
-        # Write must succeed (no exception) — silent ignore behaviour
-        assert not write_result.isError(), (
-            f"Write to read-only version register raised unexpected exception: {write_result}"
-        )
-
-        # Read back — value must be unchanged
-        read_after = modbus_client.read_holding_registers(
-            address=HR_APP_VERSION_MAJOR,
-            count=1,
-            device_id=unit_id,
-        )
-        assert not read_after.isError()
-        assert read_after.registers[0] == original_value, (
-            f"Version major changed after write: "
-            f"before={original_value}, after={read_after.registers[0]}"
-        )
-
-    def test_write_build_number_is_silently_ignored(self, modbus_client, unit_id):
-        """Test that writing to build number registers is silently ignored."""
-        # Read current build number
-        read_before = modbus_client.read_holding_registers(
+    def test_write_build_number_silently_ignored(self, modbus_client, unit_id):
+        """Writing build number (303..304) succeeds without changing value."""
+        before = modbus_client.read_holding_registers(
             address=HR_APP_BUILD_NUMBER,
             count=HR_APP_BUILD_NUMBER_SIZE,
             device_id=unit_id,
         )
-        assert not read_before.isError()
-        original_high = read_before.registers[0]
-        original_low = read_before.registers[1]
-
-        # Attempt to overwrite both build number registers
-        write_result = modbus_client.write_registers(
+        assert not before.isError()
+        w_res = modbus_client.write_registers(
             address=HR_APP_BUILD_NUMBER,
             values=[0xDEAD, 0xBEEF],
             device_id=unit_id,
         )
-        assert not write_result.isError()
-
-        # Read back — values must be unchanged
-        read_after = modbus_client.read_holding_registers(
+        assert not w_res.isError()
+        after = modbus_client.read_holding_registers(
             address=HR_APP_BUILD_NUMBER,
             count=HR_APP_BUILD_NUMBER_SIZE,
             device_id=unit_id,
         )
-        assert not read_after.isError()
-        assert read_after.registers[0] == original_high
-        assert read_after.registers[1] == original_low
+        assert not after.isError()
+        assert after.registers == before.registers
 
-
-@pytest.mark.hardware
-class TestReadWriteVerify:
-    """Tests that write values and verify by reading back."""
-
-    def test_write_read_verify_pattern(self, modbus_client, unit_id):
-        """Test write-read-verify with various patterns."""
-        patterns = [
-            [0x0000],
-            [0xFFFF],
-            [0x5555],
-            [0xAAAA],
-            [0x1234],
-        ]
-
-        for pattern in patterns:
-            # Write
-            result = modbus_client.write_registers(
-                address=HR_SETPOINT_1, values=pattern, device_id=unit_id
-            )
-            assert not result.isError(), f"Write failed for pattern {pattern}"
-
-            # Read
-            read_result = modbus_client.read_holding_registers(
-                address=HR_SETPOINT_1, count=1, device_id=unit_id
-            )
-            assert not read_result.isError()
-            assert read_result.registers == pattern, (
-                f"Mismatch: wrote {pattern}, read {read_result.registers}"
-            )
-
-    def test_write_read_verify_sequence(self, modbus_client, unit_id):
-        """Test write-read-verify with sequential values."""
-        values = list(range(1, 4))  # [1, 2, 3]
-
-        # Write
-        result = modbus_client.write_registers(
-            address=HR_SETPOINT_1, values=values, device_id=unit_id
+    def test_sntp_server_ip_roundtrip_ram(self, modbus_client, unit_id):
+        """SNTP server IP (305..306) round-trips asymmetric uint32 via FC16."""
+        orig = modbus_client.read_holding_registers(
+            address=HR_SNTP_SERVER_IP,
+            count=HR_SNTP_SERVER_IP_SIZE,
+            device_id=unit_id,
         )
-        assert not result.isError()
+        assert not orig.isError()
+        orig_regs = list(orig.registers)
 
-        # Read
-        read_result = modbus_client.read_holding_registers(
-            address=HR_SETPOINT_1, count=len(values), device_id=unit_id
+        test_ip = 0xC0A80164  # 192.168.1.100
+        try:
+            w_res = modbus_client.write_registers(
+                address=HR_SNTP_SERVER_IP,
+                values=pack_uint32_to_registers(test_ip),
+                device_id=unit_id,
+            )
+            assert not w_res.isError()
+            rb = modbus_client.read_holding_registers(
+                address=HR_SNTP_SERVER_IP,
+                count=HR_SNTP_SERVER_IP_SIZE,
+                device_id=unit_id,
+            )
+            assert not rb.isError()
+            assert unpack_registers_to_uint32(rb.registers) == test_ip
+        finally:
+            modbus_client.write_registers(
+                address=HR_SNTP_SERVER_IP, values=orig_regs, device_id=unit_id
+            )
+
+    def test_last_operation_info_roundtrip(self, modbus_client, unit_id):
+        """Last operation info (307..308) round-trips asymmetric uint32."""
+        test_val = 0x12345678
+        w_res = modbus_client.write_registers(
+            address=HR_LAST_OPERATION_INFO,
+            values=pack_uint32_to_registers(test_val),
+            device_id=unit_id,
         )
-        assert not read_result.isError()
-        assert read_result.registers == values
+        assert not w_res.isError()
+        rb = modbus_client.read_holding_registers(
+            address=HR_LAST_OPERATION_INFO,
+            count=HR_LAST_OPERATION_INFO_SIZE,
+            device_id=unit_id,
+        )
+        assert not rb.isError()
+        assert unpack_registers_to_uint32(rb.registers) == test_val
+
+    def test_write_invalid_addresses_rejected(self, modbus_client, unit_id):
+        """FC06 and FC16 to invalid addresses return a Modbus exception."""
+        assert modbus_client.write_register(
+            address=65535, value=100, device_id=unit_id
+        ).isError()
+        assert modbus_client.write_registers(
+            address=65530, values=[1, 2, 3], device_id=unit_id
+        ).isError()

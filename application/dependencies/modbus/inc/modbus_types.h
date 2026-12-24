@@ -298,11 +298,30 @@ typedef struct
 } modbus_config_t;
 
 /* ==========================================================================
- * Forward Declarations
+ * Context Structure Definition
  * ========================================================================== */
 
-/* Forward declare context structure (defined in modbus_core.c) */
-typedef struct modbus_context modbus_context_t;
+/**
+ * @brief Modbus context structure
+ *
+ * Exposed so callers can allocate static instances without void* pointer casts
+ * (MISRA C:2012 Rule 11.5).
+ */
+typedef struct modbus_context
+{
+    modbus_config_t config;      /**< Configuration */
+    modbus_state_t  state;       /**< Current state */
+    bool            initialized; /**< Initialization flag */
+
+    /* Buffers for temporary data */
+    uint8_t  coil_buffer[256];     /**< Buffer for coil data */
+    uint16_t register_buffer[125]; /**< Buffer for register data */
+
+    /* Statistics */
+    uint32_t requests_processed; /**< Number of requests processed */
+    uint32_t errors_count;       /**< Number of errors */
+    uint32_t exceptions_sent;    /**< Number of exceptions sent */
+} modbus_context_t;
 
 /* Forward declare protocol operations (defined in protocol headers) */
 typedef struct modbus_protocol_ops modbus_protocol_ops_t;

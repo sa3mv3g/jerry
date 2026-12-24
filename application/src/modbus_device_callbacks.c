@@ -1,22 +1,22 @@
 /**
- * @file jerry_device_callbacks.c
- * @brief Modbus callback implementations for jerry_device
+ * @file modbus_device_callbacks.c
+ * @brief Modbus callback implementations for jerry_device backed by Data Pool.
  *
  * IMPORTANT: This file is maintained by the user and will NOT be overwritten
- * by the code generator.
- *
- * Device: jerry_device
- * Description: STM32H5xx based industrial controller with digital I/O, ADC, and
- * PWM Version: 1.0.0
+ * by the code generator. All runtime register values are owned by the Central
+ * Data Pool (no duplicate Modbus register RAM).
  *
  * @copyright Copyright (c) 2026
  */
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
+#include "app_data_pool.h"
 #include "app_version.h"
 #include "bsp.h"
+#include "data_pool.h"
 #include "digital_output.h"
 #include "jerry_device_registers.h"
 #include "modbus_callbacks.h"
@@ -24,1784 +24,1273 @@
 #include "tx_api.h"
 
 /* ==========================================================================
- * Helper Macros
+ * Helper Macros & Lookup Tables
  * ========================================================================== */
 
-/**
- * Check if address is within range.
- * Note: For unsigned types, we only check upper bound when min is 0
- * to avoid "comparison is always true" warnings.
- */
 #define ADDR_IN_RANGE_FROM_ZERO(addr, max) ((addr) <= (max))
 #define ADDR_IN_RANGE_NONZERO(addr, min, max) \
     (((addr) >= (min)) && ((addr) <= (max)))
 #define KEY1_UNLOCK_VALUE (0x5555U)
 #define KEY2_UNLOCK_VALUE (0xDDDDU)
 
-/**
- * @brief Write one 16-bit word of a 32-bit float into a Modbus register slot.
- *
- * A 32-bit float spans two consecutive Modbus registers. When reading, the
- * response encoder consumes the output buffer by relative position @c i, so
- * each word must be written to ``&register_values[i]`` — never to the float's
- * absolute register address. @p word_index selects which half of the float to
- * emit (0 = first word, 1 = second word), matching the word order used by the
- * write path (``num.u16[address - base]``).
- *
- * @param[in]  val           The float value to read from.
- * @param[in]  word_index    0 for the first register of the pair, 1 for the
- *                           second.
- * @param[out] register_slot Destination register slot
- * (``&register_values[i]``).
- */
-static inline void f32_word_to_reg(float val, uint16_t word_index,
-                                   uint16_t *register_slot)
+typedef struct
 {
-    unpack_float_t num;
-    num.f32        = val;
-    *register_slot = num.u16[word_index & 1U];
+    uint16_t        base_addr;
+    DataPool_IdType dp_id;
+    bool            is_float;
+} modbus_reg32_map_t;
+
+typedef struct
+{
+    uint16_t        addr;
+    DataPool_IdType dp_id;
+} modbus_reg16_map_t;
+
+static const DataPool_IdType kDoIds[16] = {
+    DATA_POOL_ID_DIGITALOUTPUT0,  DATA_POOL_ID_DIGITALOUTPUT1,
+    DATA_POOL_ID_DIGITALOUTPUT2,  DATA_POOL_ID_DIGITALOUTPUT3,
+    DATA_POOL_ID_DIGITALOUTPUT4,  DATA_POOL_ID_DIGITALOUTPUT5,
+    DATA_POOL_ID_DIGITALOUTPUT6,  DATA_POOL_ID_DIGITALOUTPUT7,
+    DATA_POOL_ID_DIGITALOUTPUT8,  DATA_POOL_ID_DIGITALOUTPUT9,
+    DATA_POOL_ID_DIGITALOUTPUT10, DATA_POOL_ID_DIGITALOUTPUT11,
+    DATA_POOL_ID_DIGITALOUTPUT12, DATA_POOL_ID_DIGITALOUTPUT13,
+    DATA_POOL_ID_DIGITALOUTPUT14, DATA_POOL_ID_DIGITALOUTPUT15,
+};
+
+static const DataPool_IdType kDiIds[8] = {
+    DATA_POOL_ID_DIGITALINPUT0, DATA_POOL_ID_DIGITALINPUT1,
+    DATA_POOL_ID_DIGITALINPUT2, DATA_POOL_ID_DIGITALINPUT3,
+    DATA_POOL_ID_DIGITALINPUT4, DATA_POOL_ID_DIGITALINPUT5,
+    DATA_POOL_ID_DIGITALINPUT6, DATA_POOL_ID_DIGITALINPUT7,
+};
+
+static const DataPool_IdType kPwmEnIds[4] = {
+    DATA_POOL_ID_PWM0ENABLE,
+    DATA_POOL_ID_PWM1ENABLE,
+    DATA_POOL_ID_PWM2ENABLE,
+    DATA_POOL_ID_PWM3ENABLE,
+};
+
+static const modbus_reg32_map_t kHr32Map[] = {
+    {JERRY_DEVICE_HR_ADC_0_SCALE_FACTOR, DATA_POOL_ID_ADC0SCALINGFACTOR, true},
+    {JERRY_DEVICE_HR_ADC_0_OFFSET_TERM, DATA_POOL_ID_ADC0OFFSETTERM, true},
+    {JERRY_DEVICE_HR_ADC_0_DEAD_ZONE, DATA_POOL_ID_ADC0DEADZONE, true},
+    {JERRY_DEVICE_HR_ADC_1_SCALE_FACTOR, DATA_POOL_ID_ADC1SCALINGFACTOR, true},
+    {JERRY_DEVICE_HR_ADC_1_OFFSET_TERM, DATA_POOL_ID_ADC1OFFSETTERM, true},
+    {JERRY_DEVICE_HR_ADC_1_DEAD_ZONE, DATA_POOL_ID_ADC1DEADZONE, true},
+    {JERRY_DEVICE_HR_ADC_2_SCALE_FACTOR, DATA_POOL_ID_ADC2SCALINGFACTOR, true},
+    {JERRY_DEVICE_HR_ADC_2_OFFSET_TERM, DATA_POOL_ID_ADC2OFFSETTERM, true},
+    {JERRY_DEVICE_HR_ADC_2_DEAD_ZONE, DATA_POOL_ID_ADC2DEADZONE, true},
+    {JERRY_DEVICE_HR_ADC_3_SCALE_FACTOR, DATA_POOL_ID_ADC3SCALINGFACTOR, true},
+    {JERRY_DEVICE_HR_ADC_3_OFFSET_TERM, DATA_POOL_ID_ADC3OFFSETTERM, true},
+    {JERRY_DEVICE_HR_ADC_3_DEAD_ZONE, DATA_POOL_ID_ADC3DEADZONE, true},
+    {JERRY_DEVICE_HR_SNTP_SERVER_IP, DATA_POOL_ID_SNTPSERVERIP, false},
+    {JERRY_DEVICE_HR_LAST_OPERATION_INFO, DATA_POOL_ID_LASTOPERATIONINFO,
+     false},
+};
+
+static const modbus_reg16_map_t kHr16ReadMap[] = {
+    {JERRY_DEVICE_HR_PWM_0_AMPLITUDE, DATA_POOL_ID_PWM0AMPLITUDE},
+    {JERRY_DEVICE_HR_PWM_0_PHASE, DATA_POOL_ID_PWM0PHASE},
+    {JERRY_DEVICE_HR_PWM_1_AMPLITUDE, DATA_POOL_ID_PWM1AMPLITUDE},
+    {JERRY_DEVICE_HR_PWM_1_PHASE, DATA_POOL_ID_PWM1PHASE},
+    {JERRY_DEVICE_HR_PWM_2_AMPLITUDE, DATA_POOL_ID_PWM2AMPLITUDE},
+    {JERRY_DEVICE_HR_PWM_2_PHASE, DATA_POOL_ID_PWM2PHASE},
+    {JERRY_DEVICE_HR_PWM_3_AMPLITUDE, DATA_POOL_ID_PWM3AMPLITUDE},
+    {JERRY_DEVICE_HR_PWM_3_PHASE, DATA_POOL_ID_PWM3PHASE},
+    {JERRY_DEVICE_HR_ADC_0_VALUE, DATA_POOL_ID_ADC0RAW},
+    {JERRY_DEVICE_HR_ADC_1_VALUE, DATA_POOL_ID_ADC1RAW},
+    {JERRY_DEVICE_HR_ADC_2_VALUE, DATA_POOL_ID_ADC2RAW},
+    {JERRY_DEVICE_HR_ADC_3_VALUE, DATA_POOL_ID_ADC3RAW},
+    {JERRY_DEVICE_HR_SYSTEM_TICK_LOW, DATA_POOL_ID_SYSTEMTICKLOW},
+    {JERRY_DEVICE_HR_SYSTEM_TICK_HIGH, DATA_POOL_ID_SYSTEMTICKHIGH},
+    {JERRY_DEVICE_HR_RTC_YEAR, DATA_POOL_ID_RTCYEAR},
+    {JERRY_DEVICE_HR_RTC_MONTH, DATA_POOL_ID_RTCMONTH},
+    {JERRY_DEVICE_HR_RTC_DAY, DATA_POOL_ID_RTCDAY},
+    {JERRY_DEVICE_HR_RTC_HOUR, DATA_POOL_ID_RTCHOUR},
+    {JERRY_DEVICE_HR_RTC_MINUTE, DATA_POOL_ID_RTCMINUTE},
+    {JERRY_DEVICE_HR_RTC_SECOND, DATA_POOL_ID_RTCSECOND},
+};
+
+/* ==========================================================================
+ * Private Helpers
+ * ========================================================================== */
+
+static modbus_exception_t dp_status_to_modbus_exception(DataPool_StatusType st)
+{
+    modbus_exception_t ex;
+
+    switch (st)
+    {
+        case DATA_POOL_OK:
+        case DATA_POOL_OK_CORRECTED:
+            ex = MODBUS_EXCEPTION_NONE;
+            break;
+        case DATA_POOL_ERR_CORRUPT:
+            ex = MODBUS_EXCEPTION_MEMORY_PARITY_ERROR;
+            break;
+        case DATA_POOL_ERR_OUT_OF_RANGE:
+            ex = MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
+            break;
+        default:
+            ex = MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
+            break;
+    }
+
+    return ex;
 }
 
-/**
- * @brief Emit one 16-bit word of a frozen 32-bit unsigned value.
- *
- * A 32-bit uint32 spans two consecutive Modbus registers. When reading, the
- * response encoder consumes the output buffer by relative position @c i, so
- * each word must be written to ``&register_values[i]`` — never to the uint32's
- * absolute register address. @p word_index selects which half of the uint32 to
- * emit (0 = first word, 1 = second word), matching the word order used by the
- * write path (high word first via ``>>16``, then low word via ``&0xFFFF``).
- *
- * @param[in]  val           The uint32 value to read from.
- * @param[in]  word_index    0 for the first register of the pair, 1 for the
- *                           second.
- * @param[out] register_slot Destination register slot
- * (``&register_values[i]``).
- *
- * @note Word order (high-word-first) differs from f32_word_to_reg (memory
- * order). Do not unify — preserve each convention to avoid breaking existing
- * masters.
- */
-static inline void u32_word_to_reg(uint32_t val, uint16_t word_index,
-                                   uint16_t *register_slot)
+static const modbus_reg32_map_t *find_hr32_entry(uint16_t addr)
 {
-    *register_slot =
-        (word_index & 1U) ? (uint16_t)(val & 0xFFFFU) : (uint16_t)(val >> 16U);
+    const modbus_reg32_map_t *found = NULL;
+    size_t                    count = sizeof(kHr32Map) / sizeof(kHr32Map[0]);
+
+    for (size_t i = 0U; (i < count) && (found == NULL); i++)
+    {
+        uint16_t hi_addr = (uint16_t)(kHr32Map[i].base_addr + 1U);
+        if ((addr == kHr32Map[i].base_addr) || (addr == hi_addr))
+        {
+            found = &kHr32Map[i];
+        }
+    }
+
+    return found;
 }
 
-/**
- * @brief Check if a 2-register span [lo, hi] overlaps the requested range
- * [start, end].
- *
- * Used to gate snapshot-stage computation: only compute a 32-bit value if the
- * requested read range includes at least one of its two registers.
- *
- * @param start Start address of the requested range (inclusive).
- * @param end   End address of the requested range (inclusive).
- * @param lo    Start address of the 2-register span.
- * @param hi    End address of the 2-register span (lo + 1).
- * @return true if [start, end] overlaps [lo, hi]; false otherwise.
- */
-static inline bool range_includes(uint16_t start, uint16_t end, uint16_t lo,
-                                  uint16_t hi)
+static const modbus_reg16_map_t *find_hr16_entry(uint16_t addr)
+{
+    const modbus_reg16_map_t *found = NULL;
+    size_t count = sizeof(kHr16ReadMap) / sizeof(kHr16ReadMap[0]);
+
+    for (size_t i = 0U; (i < count) && (found == NULL); i++)
+    {
+        if (addr == kHr16ReadMap[i].addr)
+        {
+            found = &kHr16ReadMap[i];
+        }
+    }
+
+    return found;
+}
+
+static modbus_exception_t read_raw32_word(DataPool_CtxType *ctx,
+                                          DataPool_IdType   dp_id,
+                                          uint16_t          word_index,
+                                          uint16_t         *register_slot)
+{
+    uint8_t             raw[4] = {0U, 0U, 0U, 0U};
+    DataPool_StatusType st     = DataPool_Read(ctx, dp_id, raw, sizeof(raw));
+    modbus_exception_t  ex     = dp_status_to_modbus_exception(st);
+
+    if (ex == MODBUS_EXCEPTION_NONE)
+    {
+        uint16_t lo;
+        uint16_t hi;
+        if ((word_index & 1U) != 0U)
+        {
+            lo = (uint16_t)raw[2];
+            hi = (uint16_t)raw[3];
+        }
+        else
+        {
+            lo = (uint16_t)raw[0];
+            hi = (uint16_t)raw[1];
+        }
+        *register_slot = (uint16_t)((hi << 8U) | lo);
+    }
+
+    return ex;
+}
+
+static void u32_word_to_reg(uint32_t val, uint16_t word_index,
+                            uint16_t *register_slot)
+{
+    if ((word_index & 1U) != 0U)
+    {
+        *register_slot = (uint16_t)(val & 0xFFFFU);
+    }
+    else
+    {
+        *register_slot = (uint16_t)(val >> 16U);
+    }
+}
+
+static bool range_includes(uint16_t start, uint16_t end, uint16_t lo,
+                           uint16_t hi)
 {
     return (start <= hi) && (end >= lo);
 }
 
-/**
- * @brief Sample a filtered ADC value into a struct field (snapshot stage).
- *
- * Reads the filtered ADC value from the specified channel, converts it from
- * volts to millivolts, and stores the result in the register structure field.
- * The update only occurs if the ADC filter has settled (reached steady state).
- * This function is called once per channel during the snapshot stage, before
- * the per-register loop.
- *
- * @param[in]  channel      ADC1 channel index (e.g., BSP_ADC1_CHANNEL_A0)
- * @param[out] pStructField Pointer to the holding register structure field to
- * update
- *
- * @note If the filter has not settled or the ADC read fails, no update is
- * performed
- * @note The ADC value is converted from volts (float) to millivolts (uint16_t)
- *
- * @see BSP_ADC1_IsFilterSettled()
- * @see BSP_ADC1_GetFilteredValue()
- */
-static void sample_adc_into_struct(uint16_t channel, uint16_t *pStructField)
+static bool range_includes_pair(uint16_t start, uint16_t end, uint16_t base)
 {
-    float32_t adcValv = 0.0f;
+    uint16_t hi = (uint16_t)(base + 1U);
+    return range_includes(start, end, base, hi);
+}
+
+static void sample_adc_to_pool(DataPool_CtxType *ctx, uint8_t channel,
+                               DataPool_IdType dp_id)
+{
     if (BSP_ADC1_IsFilterSettled())
     {
-        if (BSP_OK != BSP_ADC1_GetFilteredValue(channel, &adcValv))
+        float32_t adc_val = 0.0F;
+        uint16_t  raw;
+
+        if (BSP_OK != BSP_ADC1_GetFilteredValue(channel, &adc_val))
         {
-            adcValv = 0.0f;
+            adc_val = 0.0F;
         }
-        *pStructField = (uint16_t)(adcValv);
+        raw = (uint16_t)adc_val;
+        (void)DataPool_Write(ctx, dp_id, &raw, sizeof(raw));
     }
 }
 
-/**
- * @brief Sample a calibrated ADC value into a struct field (snapshot stage).
- *
- * Reads the filtered ADC value from the specified channel, applies the
- * calibration formula (y = m*x + c) with dead zone, and stores the result
- * in the input registers structure field. This function is called once per
- * channel during the snapshot stage, before the per-register loop.
- *
- * The calibration formula applied is:
- *   calibrated = scale_factor * raw_volts + offset_term
- *
- * Dead zone: if the absolute value of raw_volts is less than dead_zone,
- * the output is forced to 0.0f (treats near-zero signals as zero).
- *
- * @param channel           BSP ADC channel identifier
- * @param scale_factor      m — multiplicative scale factor
- * @param offset_term       c — additive offset
- * @param dead_zone         Minimum absolute input magnitude; below this output
- * = 0
- * @param pCalibratedField  Pointer to the float field in the input registers
- * struct
- *
- * @note If the filter has not settled or the ADC read fails, no update is
- * performed
- */
-static void sample_calibrated_into_struct(uint16_t channel, float scale_factor,
-                                          float offset_term, float dead_zone,
-                                          float *pCalibratedField)
+static modbus_exception_t sample_calibrated_to_pool(
+    DataPool_CtxType *ctx, uint8_t channel, DataPool_IdType scale_id,
+    DataPool_IdType offset_id, DataPool_IdType dead_zone_id,
+    DataPool_IdType out_id)
 {
-    float32_t raw_volts = 0.0f;
-    float     calibrated;
+    float               scale_factor = 1.0F;
+    float               offset_term  = 0.0F;
+    float               dead_zone    = 0.0F;
+    DataPool_StatusType st;
+    modbus_exception_t  ex;
 
-    if (BSP_ADC1_IsFilterSettled())
+    st = DataPool_Read(ctx, scale_id, &scale_factor, sizeof(scale_factor));
+    ex = dp_status_to_modbus_exception(st);
+
+    if (ex == MODBUS_EXCEPTION_NONE)
     {
+        st = DataPool_Read(ctx, offset_id, &offset_term, sizeof(offset_term));
+        ex = dp_status_to_modbus_exception(st);
+    }
+
+    if (ex == MODBUS_EXCEPTION_NONE)
+    {
+        st = DataPool_Read(ctx, dead_zone_id, &dead_zone, sizeof(dead_zone));
+        ex = dp_status_to_modbus_exception(st);
+    }
+
+    if ((ex == MODBUS_EXCEPTION_NONE) && BSP_ADC1_IsFilterSettled())
+    {
+        float32_t raw_volts = 0.0F;
+        float     calibrated;
+
         if (BSP_OK != BSP_ADC1_GetFilteredValue(channel, &raw_volts))
         {
-            raw_volts = 0.0f;
+            raw_volts = 0.0F;
         }
 
-        /* y = m*x + c */
         calibrated = (scale_factor * raw_volts) + offset_term;
-
-        /* Apply dead zone: treat sub-threshold inputs as zero */
         if ((calibrated > -dead_zone) && (calibrated < dead_zone))
         {
-            calibrated = 0.0f;
+            calibrated = 0.0F;
         }
 
-        *pCalibratedField = calibrated;
+        (void)DataPool_Write(ctx, out_id, &calibrated, sizeof(calibrated));
     }
+
+    return ex;
 }
 
-/**
- * @brief Update both system tick registers from the ThreadX tick count
- *
- * This function reads the current ThreadX tick count and updates both
- * the LOW and HIGH registers atomically. This ensures consistency when
- * either register is read - both will reflect the same tick value.
- *
- * @param regs Pointer to holding registers structure
- */
-static void update_system_tick_registers(jerry_device_holding_registers_t *regs)
+static void update_system_tick_in_pool(DataPool_CtxType *ctx)
 {
-    ULONG ticks            = tx_time_get();
-    regs->system_tick_low  = (uint16_t)(ticks & 0xFFFFU);
-    regs->system_tick_high = (uint16_t)((ticks >> 16U) & 0xFFFFU);
+    ULONG    ticks = tx_time_get();
+    uint16_t low   = (uint16_t)(ticks & 0xFFFFUL);
+    uint16_t high  = (uint16_t)((ticks >> 16U) & 0xFFFFUL);
+
+    (void)DataPool_Set_SystemTickLow(ctx, low);
+    (void)DataPool_Set_SystemTickHigh(ctx, high);
 }
 
-/**
- * @brief Read a GPIO digital input and update coil/discrete input registers
- *
- * Reads the current state of the specified GPIO digital input channel using
- * the BSP layer and optionally updates the coil and/or discrete input register
- * fields with the result.
- *
- * @param[in]  channel GPIO digital input channel index
- *                     (BSP_GPIODI_INDEX_0 through BSP_GPIODI_INDEX_7)
- * @param[out] pCoil   Pointer to coil register field to update (can be NULL)
- * @param[out] pDi     Pointer to discrete input register field to update (can
- *                     be NULL)
- *
- * @return bsp_error_t
- * @retval BSP_OK    Read operation successful, output pointers updated
- * @retval BSP_ERROR Invalid channel or BSP read failure
- */
-static bsp_error_t update_digital_input(unsigned int channel, bool *pCoil,
-                                        bool *pDi)
+static bsp_error_t read_di_and_store(DataPool_CtxType *ctx, uint32_t channel,
+                                     DataPool_IdType dp_id, bool *out_val)
 {
-    bsp_error_t apiStatus;
-    uint32_t    inVal = 0;
+    uint32_t    in_val = 0U;
+    bsp_error_t status = BSP_GPIODI_Read(channel, &in_val);
 
-    apiStatus = BSP_GPIODI_Read(channel, &inVal);
-    if (BSP_OK == apiStatus)
+    if (BSP_OK == status)
     {
-        if (NULL != pCoil)
+        bool val = (in_val != 0U);
+        (void)DataPool_Write(ctx, dp_id, &val, sizeof(val));
+        *out_val = val;
+    }
+
+    return status;
+}
+
+static modbus_exception_t read_u16_item(DataPool_CtxType *ctx,
+                                        DataPool_IdType   dp_id,
+                                        uint16_t         *out_reg)
+{
+    uint16_t            val = 0U;
+    DataPool_StatusType st  = DataPool_Read(ctx, dp_id, &val, sizeof(val));
+    modbus_exception_t  ex  = dp_status_to_modbus_exception(st);
+
+    if (ex == MODBUS_EXCEPTION_NONE)
+    {
+        *out_reg = val;
+    }
+
+    return ex;
+}
+
+static modbus_exception_t write_u16_item(DataPool_CtxType *ctx,
+                                         DataPool_IdType dp_id, uint16_t val)
+{
+    DataPool_StatusType st = DataPool_Write(ctx, dp_id, &val, sizeof(val));
+    return dp_status_to_modbus_exception(st);
+}
+
+static modbus_exception_t update_pwm_channel(DataPool_CtxType *ctx,
+                                             uint8_t           channel_idx,
+                                             bool is_amplitude, uint16_t value)
+{
+    static const DataPool_IdType kAmpIds[4] = {
+        DATA_POOL_ID_PWM0AMPLITUDE, DATA_POOL_ID_PWM1AMPLITUDE,
+        DATA_POOL_ID_PWM2AMPLITUDE, DATA_POOL_ID_PWM3AMPLITUDE};
+    static const DataPool_IdType kPhaseIds[4] = {
+        DATA_POOL_ID_PWM0PHASE, DATA_POOL_ID_PWM1PHASE, DATA_POOL_ID_PWM2PHASE,
+        DATA_POOL_ID_PWM3PHASE};
+
+    uint16_t           amp   = 0U;
+    uint16_t           phase = 0U;
+    modbus_exception_t ex    = MODBUS_EXCEPTION_NONE;
+
+    if (is_amplitude)
+    {
+        if (value > 10000U)
         {
-            *pCoil = inVal != 0;
+            ex = MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
         }
-        if (NULL != pDi)
+        else
         {
-            *pDi = inVal != 0;
+            ex = write_u16_item(ctx, kAmpIds[channel_idx], value);
+            if (ex == MODBUS_EXCEPTION_NONE)
+            {
+                amp = value;
+                ex  = read_u16_item(ctx, kPhaseIds[channel_idx], &phase);
+            }
+        }
+    }
+    else
+    {
+        if ((value > 360U) && (value != 0xFFFFU))
+        {
+            ex = MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
+        }
+        else
+        {
+            ex = write_u16_item(ctx, kPhaseIds[channel_idx], value);
+            if (ex == MODBUS_EXCEPTION_NONE)
+            {
+                phase = value;
+                ex    = read_u16_item(ctx, kAmpIds[channel_idx], &amp);
+            }
         }
     }
 
-    return apiStatus;
+    if (ex == MODBUS_EXCEPTION_NONE)
+    {
+        uint8_t hw_ch = (uint8_t)(channel_idx + 1U);
+        float   norm  = ((float)amp) / 10000.0F;
+        (void)BSP_SinePwm_Update(hw_ch, norm, phase);
+    }
+
+    return ex;
 }
 
-/*
- * Always write the new calibration value to EEPROM (BUG-05).
- *
- * The previous implementation read the stored value back and skipped the write
- * when it compared equal to the new value. That comparison used float `==`,
- * which is unreliable (NaN/denormal/bit-pattern differences), so it could both
- * skip needed writes and perform redundant ones. Calibration is an infrequent,
- * master-initiated operation, so the redundant-write avoidance was of
- * negligible benefit; we drop the read-back-and-compare entirely. If
- * write-suppression is ever genuinely required, compare the raw bytes with
- * memcmp() rather than float `==`.
- */
-static inline bsp_error_t update_calibration(uint32_t address, float newValue)
+static modbus_exception_t write_hr32_words(DataPool_CtxType         *ctx,
+                                           const modbus_reg32_map_t *entry32,
+                                           const uint16_t            words[2])
 {
-    eeprom_data_t data;
-    data.f32 = newValue;
-    return BSP_EEPROM_Write(address, &data);
+    DataPool_StatusType st;
+
+    if (entry32->is_float)
+    {
+        uint8_t raw[4];
+
+        raw[0] = (uint8_t)(words[0] & 0xFFU);
+        raw[1] = (uint8_t)(words[0] >> 8U);
+        raw[2] = (uint8_t)(words[1] & 0xFFU);
+        raw[3] = (uint8_t)(words[1] >> 8U);
+        st     = DataPool_Write(ctx, entry32->dp_id, raw, sizeof(raw));
+    }
+    else
+    {
+        uint32_t hi   = (uint32_t)words[0];
+        uint32_t lo   = (uint32_t)words[1];
+        uint32_t uval = (hi << 16U) | lo;
+        st = DataPool_Write(ctx, entry32->dp_id, &uval, sizeof(uval));
+    }
+
+    return dp_status_to_modbus_exception(st);
+}
+
+static DataPool_StatusType save_adc_calibration(DataPool_CtxType *ctx)
+{
+    static const DataPool_IdType kAdcCalIds[12] = {
+        DATA_POOL_ID_ADC0SCALINGFACTOR, DATA_POOL_ID_ADC0OFFSETTERM,
+        DATA_POOL_ID_ADC0DEADZONE,      DATA_POOL_ID_ADC1SCALINGFACTOR,
+        DATA_POOL_ID_ADC1OFFSETTERM,    DATA_POOL_ID_ADC1DEADZONE,
+        DATA_POOL_ID_ADC2SCALINGFACTOR, DATA_POOL_ID_ADC2OFFSETTERM,
+        DATA_POOL_ID_ADC2DEADZONE,      DATA_POOL_ID_ADC3SCALINGFACTOR,
+        DATA_POOL_ID_ADC3OFFSETTERM,    DATA_POOL_ID_ADC3DEADZONE,
+    };
+
+    DataPool_StatusType st    = DATA_POOL_OK;
+    size_t              count = sizeof(kAdcCalIds) / sizeof(kAdcCalIds[0]);
+
+    for (size_t i = 0U; (i < count) && ((st == DATA_POOL_OK) ||
+                                        (st == DATA_POOL_OK_CORRECTED));
+         i++)
+    {
+        st = DataPool_Save(ctx, kAdcCalIds[i]);
+    }
+
+    return st;
+}
+
+static modbus_exception_t read_single_coil_value(DataPool_CtxType *ctx,
+                                                 uint16_t addr, bool *out_val)
+{
+    modbus_exception_t ex = MODBUS_EXCEPTION_NONE;
+
+    if (ADDR_IN_RANGE_FROM_ZERO(addr, JERRY_DEVICE_COIL_DIGITAL_OUTPUT_15))
+    {
+        uint16_t offset = (uint16_t)(addr - JERRY_DEVICE_COIL_DIGITAL_OUTPUT_0);
+        uint8_t  ch     = (uint8_t)offset;
+        if (BSP_OK != DigitalOutput_GetChannel(ch, out_val))
+        {
+            ex = MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
+        }
+        else
+        {
+            (void)DataPool_Write(ctx, kDoIds[offset], out_val,
+                                 sizeof(*out_val));
+        }
+    }
+    else if (ADDR_IN_RANGE_NONZERO(addr, JERRY_DEVICE_COIL_DIGITAL_INPUT_0,
+                                   JERRY_DEVICE_COIL_DIGITAL_INPUT_7))
+    {
+        uint16_t offset = (uint16_t)(addr - JERRY_DEVICE_COIL_DIGITAL_INPUT_0);
+        uint32_t ch     = (uint32_t)offset;
+        if (BSP_OK != read_di_and_store(ctx, ch, kDiIds[offset], out_val))
+        {
+            ex = MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
+        }
+    }
+    else if (ADDR_IN_RANGE_NONZERO(addr, JERRY_DEVICE_COIL_PWM_0_ENABLE,
+                                   JERRY_DEVICE_COIL_PWM_3_ENABLE))
+    {
+        uint16_t offset = (uint16_t)(addr - JERRY_DEVICE_COIL_PWM_0_ENABLE);
+        DataPool_StatusType st =
+            DataPool_Read(ctx, kPwmEnIds[offset], out_val, sizeof(*out_val));
+        ex = dp_status_to_modbus_exception(st);
+    }
+    else
+    {
+        DataPool_IdType dp_id = DATA_POOL_ID_MAX;
+        switch (addr)
+        {
+            case JERRY_DEVICE_COIL_RTC_COMMIT:
+                dp_id = DATA_POOL_ID_RTCCOMMIT;
+                break;
+            case JERRY_DEVICE_COIL_SNTP_COMMIT:
+                dp_id = DATA_POOL_ID_SNTPCOMMIT;
+                break;
+            case JERRY_DEVICE_COIL_EXT_CIRCUIT_EN:
+                dp_id = DATA_POOL_ID_EXTCIRCUITEN;
+                break;
+            default:
+                ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+                break;
+        }
+
+        if (ex == MODBUS_EXCEPTION_NONE)
+        {
+            DataPool_StatusType st =
+                DataPool_Read(ctx, dp_id, out_val, sizeof(*out_val));
+            ex = dp_status_to_modbus_exception(st);
+        }
+    }
+
+    return ex;
 }
 
 /* ==========================================================================
  * Coil Callbacks (FC01, FC05, FC15)
  * ========================================================================== */
 
-/**
- * @brief Read coils callback (FC01)
- */
 modbus_exception_t modbus_cb_read_coils(uint16_t start_address,
                                         uint16_t quantity, uint8_t *coil_values)
 {
-    jerry_device_coils_t *coils = jerry_device_get_coils();
+    DataPool_CtxType  *ctx = AppDataPool_GetCtx();
+    modbus_exception_t ex  = MODBUS_EXCEPTION_NONE;
+
     if (quantity == 0U)
     {
-        return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
+        ex = MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
     }
-    uint16_t end_address = start_address + quantity - 1U;
-
-    /* Validate address range */
-    if (!ADDR_IN_RANGE_FROM_ZERO(start_address, JERRY_DEVICE_COIL_MAX_ADDR) ||
-        !ADDR_IN_RANGE_FROM_ZERO(end_address, JERRY_DEVICE_COIL_MAX_ADDR))
+    else
     {
-        return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
-    }
+        uint16_t end_address = (uint16_t)((start_address + quantity) - 1U);
 
-    /* Clear output buffer */
-    for (uint16_t i = 0U; i < ((quantity + 7U) / 8U); i++)
-    {
-        coil_values[i] = 0U;
-    }
-
-    /* Read each coil */
-    for (uint16_t i = 0U; i < quantity; i++)
-    {
-        uint16_t addr       = start_address + i;
-        uint16_t byte_index = i / 8U;
-        uint16_t bit_index  = i % 8U;
-        bool     value      = false;
-
-        switch (addr)
+        if (!ADDR_IN_RANGE_FROM_ZERO(start_address,
+                                     JERRY_DEVICE_COIL_MAX_ADDR) ||
+            !ADDR_IN_RANGE_FROM_ZERO(end_address, JERRY_DEVICE_COIL_MAX_ADDR))
         {
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_0:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D0, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_0 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_1:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D1, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_1 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_2:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D2, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_2 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_3:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D3, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_3 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_4:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D4, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_4 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_5:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D5, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_5 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_6:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D6, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_6 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_7:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D7, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_7 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_8:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D8, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_8 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_9:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D9, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_9 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_10:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D10, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_10 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_11:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D11, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_11 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_12:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D12, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_12 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_13:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D13, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_13 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_14:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D14, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_14 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_15:
-                if (BSP_OK !=
-                    DigitalOutput_GetChannel(BSP_I2CDO_INDEX_D15, &value))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                coils->digital_output_15 = value;
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_INPUT_0:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_0,
-                                                   &(coils->digital_input_0),
-                                                   NULL))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = coils->digital_input_0;
-                }
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_INPUT_1:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_1,
-                                                   &(coils->digital_input_1),
-                                                   NULL))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = coils->digital_input_1;
-                }
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_INPUT_2:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_2,
-                                                   &(coils->digital_input_2),
-                                                   NULL))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = coils->digital_input_2;
-                }
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_INPUT_3:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_3,
-                                                   &(coils->digital_input_3),
-                                                   NULL))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = coils->digital_input_3;
-                }
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_INPUT_4:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_4,
-                                                   &(coils->digital_input_4),
-                                                   NULL))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = coils->digital_input_4;
-                }
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_INPUT_5:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_5,
-                                                   &(coils->digital_input_5),
-                                                   NULL))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = coils->digital_input_5;
-                }
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_INPUT_6:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_6,
-                                                   &(coils->digital_input_6),
-                                                   NULL))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = coils->digital_input_6;
-                }
-                break;
-            case JERRY_DEVICE_COIL_DIGITAL_INPUT_7:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_7,
-                                                   &(coils->digital_input_7),
-                                                   NULL))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = coils->digital_input_7;
-                }
-                break;
-            case JERRY_DEVICE_COIL_PWM_0_ENABLE:
-                value = coils->pwm_0_enable;
-                break;
-            case JERRY_DEVICE_COIL_PWM_1_ENABLE:
-                value = coils->pwm_1_enable;
-                break;
-            case JERRY_DEVICE_COIL_PWM_2_ENABLE:
-                value = coils->pwm_2_enable;
-                break;
-            case JERRY_DEVICE_COIL_PWM_3_ENABLE:
-                value = coils->pwm_3_enable;
-                break;
-            case JERRY_DEVICE_COIL_RTC_COMMIT:
-                value = coils->rtc_commit;
-                break;
-            case JERRY_DEVICE_COIL_SNTP_COMMIT:
-                value = coils->sntp_commit;
-                break;
-            case JERRY_DEVICE_COIL_EXT_CIRCUIT_EN:
-                value = coils->ext_circuit_en;
-                break;
-            default:
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
-        }
-
-        /* Pack bit into output buffer */
-        byte_index = i / 8U;
-        bit_index  = i % 8U;
-        if (value != 0)
-        {
-            coil_values[byte_index] |= (uint8_t)(1U << bit_index);
+            ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
         }
         else
         {
-            coil_values[byte_index] &= ~(uint8_t)(1U << bit_index);
+            uint16_t byte_count = (uint16_t)((quantity + 7U) / 8U);
+            for (uint16_t i = 0U; i < byte_count; i++)
+            {
+                coil_values[i] = 0U;
+            }
+
+            for (uint16_t i = 0U;
+                 (i < quantity) && (ex == MODBUS_EXCEPTION_NONE); i++)
+            {
+                uint16_t addr  = (uint16_t)(start_address + i);
+                bool     value = false;
+
+                ex = read_single_coil_value(ctx, addr, &value);
+                if ((ex == MODBUS_EXCEPTION_NONE) && value)
+                {
+                    uint16_t byte_index = i / 8U;
+                    uint16_t bit_index  = i % 8U;
+                    coil_values[byte_index] |= (uint8_t)(1U << bit_index);
+                }
+            }
         }
     }
 
-    return MODBUS_EXCEPTION_NONE;
+    return ex;
 }
 
-/**
- * @brief Write single coil callback (FC05)
- */
 modbus_exception_t modbus_cb_write_single_coil(uint16_t address, bool value)
 {
-    jerry_device_coils_t *coils = jerry_device_get_coils();
-    bsp_error_t           doErr = BSP_OK;
+    DataPool_CtxType  *ctx = AppDataPool_GetCtx();
+    modbus_exception_t ex  = MODBUS_EXCEPTION_NONE;
 
-    switch (address)
+    if (ADDR_IN_RANGE_FROM_ZERO(address, JERRY_DEVICE_COIL_DIGITAL_OUTPUT_15))
     {
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_0:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D0, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_0 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_1:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D1, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_1 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_2:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D2, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_2 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_3:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D3, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_3 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_4:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D4, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_4 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_5:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D5, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_5 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_6:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D6, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_6 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_7:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D7, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_7 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_8:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D8, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_8 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_9:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D9, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_9 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_10:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D10, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_10 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_11:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D11, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_11 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_12:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D12, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_12 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_13:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D13, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_13 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_14:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D14, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_14 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_DIGITAL_OUTPUT_15:
-            doErr = DigitalOutput_SetChannel(BSP_I2CDO_INDEX_D15, value);
-            if (BSP_OK == doErr)
-            {
-                coils->digital_output_15 = value;
-            }
-            break;
-        case JERRY_DEVICE_COIL_PWM_0_ENABLE:
-            coils->pwm_0_enable = value;
-            break;
-        case JERRY_DEVICE_COIL_PWM_1_ENABLE:
-            coils->pwm_1_enable = value;
-            break;
-        case JERRY_DEVICE_COIL_PWM_2_ENABLE:
-            coils->pwm_2_enable = value;
-            break;
-        case JERRY_DEVICE_COIL_PWM_3_ENABLE:
-            coils->pwm_3_enable = value;
-            break;
-        case JERRY_DEVICE_COIL_RTC_COMMIT:
-            coils->rtc_commit = value;
-            if (value)
-            {
-                const jerry_device_holding_registers_t *hrRegs =
-                    jerry_device_get_holding_registers();
-                App_RTC_TimeTypeDef timeDate = {
-                    .hours   = (uint8_t)hrRegs->rtc_hour,
-                    .minutes = (uint8_t)hrRegs->rtc_minute,
-                    .seconds = (uint8_t)hrRegs->rtc_second,
-                    .date    = (uint8_t)hrRegs->rtc_day,
-                    .month   = (uint8_t)hrRegs->rtc_month,
-                    .year    = ((hrRegs->rtc_year >= 2000U)
-                                    ? (uint8_t)(hrRegs->rtc_year - 2000U)
-                                    : (uint8_t)0U),
-                    .weekday = 1U /* default weekday */
-                };
-                (void)RTC_Manager_SetTimeAndDate(&timeDate);
-            }
-            break;
-        case JERRY_DEVICE_COIL_SNTP_COMMIT:
-            coils->sntp_commit = value;
-            if (value)
-            {
-                eeprom_data_t                           dataToSave;
-                const jerry_device_holding_registers_t *hrRegs =
-                    jerry_device_get_holding_registers();
-                uint32_t ip    = hrRegs->sntp_server_ip;
-                dataToSave.u32 = ip;
-                doErr =
-                    BSP_EEPROM_Write(MODBUS_NVM_SNTP_SERVER_IP, &dataToSave);
-            }
-            break;
-        case JERRY_DEVICE_COIL_EXT_CIRCUIT_EN:
-            coils->ext_circuit_en = value;
-            if (value)
-            {
-                BSP_ExternalCircuit_Enable();
-            }
-            else
-            {
-                BSP_ExternalCircuit_Disable();
-            }
-            break;
-        default:
-            return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+        uint16_t offset =
+            (uint16_t)(address - JERRY_DEVICE_COIL_DIGITAL_OUTPUT_0);
+        uint8_t     ch    = (uint8_t)offset;
+        bsp_error_t doErr = DigitalOutput_SetChannel(ch, value);
+        if (BSP_OK != doErr)
+        {
+            ex = MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
+        }
+        else
+        {
+            ex = dp_status_to_modbus_exception(
+                DataPool_Write(ctx, kDoIds[offset], &value, sizeof(value)));
+        }
+    }
+    else if (ADDR_IN_RANGE_NONZERO(address, JERRY_DEVICE_COIL_PWM_0_ENABLE,
+                                   JERRY_DEVICE_COIL_PWM_3_ENABLE))
+    {
+        uint16_t offset = (uint16_t)(address - JERRY_DEVICE_COIL_PWM_0_ENABLE);
+        ex              = dp_status_to_modbus_exception(
+            DataPool_Write(ctx, kPwmEnIds[offset], &value, sizeof(value)));
+    }
+    else
+    {
+        switch (address)
+        {
+            case JERRY_DEVICE_COIL_RTC_COMMIT:
+                (void)DataPool_Set_RtcCommit(ctx, value);
+                if (value)
+                {
+                    uint16_t year   = 2026U;
+                    uint16_t month  = 1U;
+                    uint16_t day    = 1U;
+                    uint16_t hour   = 0U;
+                    uint16_t minute = 0U;
+                    uint16_t second = 0U;
+
+                    (void)DataPool_Get_RtcYear(ctx, &year);
+                    (void)DataPool_Get_RtcMonth(ctx, &month);
+                    (void)DataPool_Get_RtcDay(ctx, &day);
+                    (void)DataPool_Get_RtcHour(ctx, &hour);
+                    (void)DataPool_Get_RtcMinute(ctx, &minute);
+                    (void)DataPool_Get_RtcSecond(ctx, &second);
+
+                    App_RTC_TimeTypeDef timeDate = {
+                        .hours   = (uint8_t)hour,
+                        .minutes = (uint8_t)minute,
+                        .seconds = (uint8_t)second,
+                        .date    = (uint8_t)day,
+                        .month   = (uint8_t)month,
+                        .year    = ((year >= 2000U) ? (uint8_t)(year - 2000U)
+                                                    : (uint8_t)0U),
+                        .weekday = 1U};
+                    (void)RTC_Manager_SetTimeAndDate(&timeDate);
+                }
+                break;
+
+            case JERRY_DEVICE_COIL_SNTP_COMMIT:
+                (void)DataPool_Set_SntpCommit(ctx, value);
+                if (value)
+                {
+                    DataPool_StatusType st =
+                        DataPool_Save(ctx, DATA_POOL_ID_SNTPSERVERIP);
+                    ex = dp_status_to_modbus_exception(st);
+                }
+                break;
+
+            case JERRY_DEVICE_COIL_EXT_CIRCUIT_EN:
+                (void)DataPool_Set_ExtCircuitEn(ctx, value);
+                if (value)
+                {
+                    BSP_ExternalCircuit_Enable();
+                }
+                else
+                {
+                    BSP_ExternalCircuit_Disable();
+                }
+                break;
+
+            default:
+                ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+                break;
+        }
     }
 
-    if (BSP_OK != doErr)
-    {
-        return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-    }
-
-    return MODBUS_EXCEPTION_NONE;
+    return ex;
 }
 
-/**
- * @brief Write multiple coils callback (FC15)
- */
 modbus_exception_t modbus_cb_write_multiple_coils(uint16_t       start_address,
                                                   uint16_t       quantity,
                                                   const uint8_t *coil_values)
 {
-    for (uint16_t i = 0U; i < quantity; i++)
+    modbus_exception_t result = MODBUS_EXCEPTION_NONE;
+
+    for (uint16_t i = 0U; (i < quantity) && (result == MODBUS_EXCEPTION_NONE);
+         i++)
     {
         uint16_t byte_index = i / 8U;
         uint16_t bit_index  = i % 8U;
-        bool     value = ((coil_values[byte_index] >> bit_index) & 0x01U) != 0U;
-        modbus_exception_t result =
-            modbus_cb_write_single_coil(start_address + i, value);
-        if (result != MODBUS_EXCEPTION_NONE)
-        {
-            return result;
-        }
+        uint8_t  bit_val =
+            (uint8_t)((coil_values[byte_index] >> bit_index) & 0x01U);
+        bool     value = (bit_val != 0U);
+        uint16_t addr  = (uint16_t)(start_address + i);
+
+        result = modbus_cb_write_single_coil(addr, value);
     }
 
-    return MODBUS_EXCEPTION_NONE;
+    return result;
 }
 
 /* ==========================================================================
  * Discrete Input Callbacks (FC02)
  * ========================================================================== */
 
-/**
- * @brief Read discrete inputs callback (FC02)
- */
 modbus_exception_t modbus_cb_read_discrete_inputs(uint16_t start_address,
                                                   uint16_t quantity,
                                                   uint8_t *input_values)
 {
-    jerry_device_discrete_inputs_t *inputs = jerry_device_get_discrete_inputs();
+    DataPool_CtxType  *ctx = AppDataPool_GetCtx();
+    modbus_exception_t ex  = MODBUS_EXCEPTION_NONE;
+
     if (quantity == 0U)
     {
-        return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
+        ex = MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
     }
-    uint16_t end_address = start_address + quantity - 1U;
-
-    /* Validate address range */
-    if (!ADDR_IN_RANGE_FROM_ZERO(start_address, JERRY_DEVICE_DI_MAX_ADDR) ||
-        !ADDR_IN_RANGE_FROM_ZERO(end_address, JERRY_DEVICE_DI_MAX_ADDR))
+    else
     {
-        return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
-    }
+        uint16_t end_address = (uint16_t)((start_address + quantity) - 1U);
 
-    /* Clear output buffer */
-    for (uint16_t i = 0U; i < ((quantity + 7U) / 8U); i++)
-    {
-        input_values[i] = 0U;
-    }
-
-    /* Read each input */
-    for (uint16_t i = 0U; i < quantity; i++)
-    {
-        uint16_t addr       = start_address + i;
-        uint16_t byte_index = i / 8U;
-        uint16_t bit_index  = i % 8U;
-        bool     value      = false;
-
-        switch (addr)
+        if (!ADDR_IN_RANGE_FROM_ZERO(start_address, JERRY_DEVICE_DI_MAX_ADDR) ||
+            !ADDR_IN_RANGE_FROM_ZERO(end_address, JERRY_DEVICE_DI_MAX_ADDR))
         {
-            case JERRY_DEVICE_DI_DIGITAL_INPUT_0:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_0, NULL,
-                                                   &(inputs->digital_input_0)))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = inputs->digital_input_0;
-                }
-                break;
-            case JERRY_DEVICE_DI_DIGITAL_INPUT_1:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_1, NULL,
-                                                   &(inputs->digital_input_1)))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = inputs->digital_input_1;
-                }
-                break;
-            case JERRY_DEVICE_DI_DIGITAL_INPUT_2:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_2, NULL,
-                                                   &(inputs->digital_input_2)))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = inputs->digital_input_2;
-                }
-                break;
-            case JERRY_DEVICE_DI_DIGITAL_INPUT_3:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_3, NULL,
-                                                   &(inputs->digital_input_3)))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = inputs->digital_input_3;
-                }
-                break;
-            case JERRY_DEVICE_DI_DIGITAL_INPUT_4:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_4, NULL,
-                                                   &(inputs->digital_input_4)))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = inputs->digital_input_4;
-                }
-                break;
-            case JERRY_DEVICE_DI_DIGITAL_INPUT_5:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_5, NULL,
-                                                   &(inputs->digital_input_5)))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = inputs->digital_input_5;
-                }
-                break;
-            case JERRY_DEVICE_DI_DIGITAL_INPUT_6:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_6, NULL,
-                                                   &(inputs->digital_input_6)))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = inputs->digital_input_6;
-                }
-                break;
-            case JERRY_DEVICE_DI_DIGITAL_INPUT_7:
-                if (BSP_OK != update_digital_input(BSP_GPIODI_INDEX_7, NULL,
-                                                   &(inputs->digital_input_7)))
-                {
-                    return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
-                }
-                else
-                {
-                    value = inputs->digital_input_7;
-                }
-                break;
-            default:
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+            ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
         }
-
-        /* Pack bit into output buffer */
-        byte_index = i / 8U;
-        bit_index  = i % 8U;
-        if (value)
+        else
         {
-            input_values[byte_index] |= (uint8_t)(1U << bit_index);
+            uint16_t byte_count = (uint16_t)((quantity + 7U) / 8U);
+            for (uint16_t i = 0U; i < byte_count; i++)
+            {
+                input_values[i] = 0U;
+            }
+
+            for (uint16_t i = 0U;
+                 (i < quantity) && (ex == MODBUS_EXCEPTION_NONE); i++)
+            {
+                uint16_t addr  = (uint16_t)(start_address + i);
+                bool     value = false;
+
+                if (!ADDR_IN_RANGE_FROM_ZERO(addr,
+                                             JERRY_DEVICE_DI_DIGITAL_INPUT_7))
+                {
+                    ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+                }
+                else
+                {
+                    uint16_t offset =
+                        (uint16_t)(addr - JERRY_DEVICE_DI_DIGITAL_INPUT_0);
+                    uint32_t ch = (uint32_t)offset;
+
+                    if (BSP_OK !=
+                        read_di_and_store(ctx, ch, kDiIds[offset], &value))
+                    {
+                        ex = MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
+                    }
+                    else if (value)
+                    {
+                        uint16_t byte_index = i / 8U;
+                        uint16_t bit_index  = i % 8U;
+                        input_values[byte_index] |= (uint8_t)(1U << bit_index);
+                    }
+                    else
+                    {
+                        /* Input is low; output bit remains cleared. */
+                    }
+                }
+            }
         }
     }
 
-    return MODBUS_EXCEPTION_NONE;
+    return ex;
 }
 
 /* ==========================================================================
  * Holding Register Callbacks (FC03, FC06, FC16)
  * ========================================================================== */
 
-/**
- * @brief Read holding registers callback (FC03)
- */
-modbus_exception_t modbus_cb_read_holding_registers(uint16_t  start_address,
-                                                    uint16_t  quantity,
-                                                    uint16_t *register_values)
+static void snapshot_hr_volatiles(DataPool_CtxType *ctx, uint16_t start_address,
+                                  uint16_t end_address)
 {
-    jerry_device_holding_registers_t *regs =
-        jerry_device_get_holding_registers();
-    if (quantity == 0)
-    {
-        return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-    }
-    uint16_t end_address = start_address + quantity - 1U;
-
-    /* Validate address range */
-    if (!ADDR_IN_RANGE_FROM_ZERO(start_address, JERRY_DEVICE_HR_MAX_ADDR) ||
-        !ADDR_IN_RANGE_FROM_ZERO(end_address, JERRY_DEVICE_HR_MAX_ADDR))
-    {
-        return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
-    }
-
-    /* Update RTC struct fields if the read range includes RTC registers */
-    if (ADDR_IN_RANGE_NONZERO(JERRY_DEVICE_HR_RTC_YEAR, start_address,
-                              end_address) ||
-        ADDR_IN_RANGE_NONZERO(JERRY_DEVICE_HR_RTC_SECOND, start_address,
-                              end_address) ||
-        (start_address <= JERRY_DEVICE_HR_RTC_YEAR &&
-         end_address >= JERRY_DEVICE_HR_RTC_SECOND))
+    if (range_includes(start_address, end_address, JERRY_DEVICE_HR_RTC_YEAR,
+                       JERRY_DEVICE_HR_RTC_SECOND))
     {
         App_RTC_TimeTypeDef timeDate;
         if (RTC_Manager_GetTimeAndDate(&timeDate))
         {
-            regs->rtc_year   = 2000U + timeDate.year;
-            regs->rtc_month  = timeDate.month;
-            regs->rtc_day    = timeDate.date;
-            regs->rtc_hour   = timeDate.hours;
-            regs->rtc_minute = timeDate.minutes;
-            regs->rtc_second = timeDate.seconds;
+            uint16_t year = (uint16_t)timeDate.year;
+            year          = (uint16_t)(year + 2000U);
+            (void)DataPool_Set_RtcYear(ctx, year);
+            (void)DataPool_Set_RtcMonth(ctx, (uint16_t)timeDate.month);
+            (void)DataPool_Set_RtcDay(ctx, (uint16_t)timeDate.date);
+            (void)DataPool_Set_RtcHour(ctx, (uint16_t)timeDate.hours);
+            (void)DataPool_Set_RtcMinute(ctx, (uint16_t)timeDate.minutes);
+            (void)DataPool_Set_RtcSecond(ctx, (uint16_t)timeDate.seconds);
         }
     }
 
-    /* ---- Snapshot stage (BUG-19): compute every volatile/32-bit value once
-     * ---- */
-
-    /* System tick: write both words from a single tick read. */
     if (range_includes(start_address, end_address,
                        JERRY_DEVICE_HR_SYSTEM_TICK_LOW,
                        JERRY_DEVICE_HR_SYSTEM_TICK_HIGH))
     {
-        update_system_tick_registers(regs);
+        update_system_tick_in_pool(ctx);
     }
 
-    /* Build number: refresh once. */
-    if (range_includes(start_address, end_address,
-                       JERRY_DEVICE_HR_APP_BUILD_NUMBER,
-                       JERRY_DEVICE_HR_APP_BUILD_NUMBER + 1U))
+    if (range_includes_pair(start_address, end_address,
+                            JERRY_DEVICE_HR_APP_BUILD_NUMBER))
     {
-        regs->app_build_number = APP_BUILD_NUMBER;
+        (void)DataPool_Set_AppBuildNumber(ctx, (uint32_t)APP_BUILD_NUMBER);
     }
 
-    /* ADC raw values: sample each channel at most once if in range. */
     if (range_includes(start_address, end_address, JERRY_DEVICE_HR_ADC_0_VALUE,
                        JERRY_DEVICE_HR_ADC_0_VALUE))
     {
-        sample_adc_into_struct(BSP_ADC1_CHANNEL_A0, &regs->adc_0_value);
+        sample_adc_to_pool(ctx, BSP_ADC1_CHANNEL_A0, DATA_POOL_ID_ADC0RAW);
     }
     if (range_includes(start_address, end_address, JERRY_DEVICE_HR_ADC_1_VALUE,
                        JERRY_DEVICE_HR_ADC_1_VALUE))
     {
-        sample_adc_into_struct(BSP_ADC1_CHANNEL_A1, &regs->adc_1_value);
+        sample_adc_to_pool(ctx, BSP_ADC1_CHANNEL_A1, DATA_POOL_ID_ADC1RAW);
     }
     if (range_includes(start_address, end_address, JERRY_DEVICE_HR_ADC_2_VALUE,
                        JERRY_DEVICE_HR_ADC_2_VALUE))
     {
-        sample_adc_into_struct(BSP_ADC1_CHANNEL_A2, &regs->adc_2_value);
+        sample_adc_to_pool(ctx, BSP_ADC1_CHANNEL_A2, DATA_POOL_ID_ADC2RAW);
     }
     if (range_includes(start_address, end_address, JERRY_DEVICE_HR_ADC_3_VALUE,
                        JERRY_DEVICE_HR_ADC_3_VALUE))
     {
-        sample_adc_into_struct(BSP_ADC1_CHANNEL_A3, &regs->adc_3_value);
+        sample_adc_to_pool(ctx, BSP_ADC1_CHANNEL_A3, DATA_POOL_ID_ADC3RAW);
     }
+}
 
-    /* Read each register */
-    for (uint16_t i = 0U; i < quantity; i++)
+static modbus_exception_t read_single_hr(DataPool_CtxType *ctx, uint16_t addr,
+                                         uint16_t *out_reg)
+{
+    modbus_exception_t        ex      = MODBUS_EXCEPTION_NONE;
+    const modbus_reg32_map_t *entry32 = find_hr32_entry(addr);
+
+    if (entry32 != NULL)
     {
-        uint16_t addr = start_address + i;
-
-        switch (addr)
+        uint16_t word_idx = (uint16_t)(addr - entry32->base_addr);
+        if (entry32->is_float)
         {
-            case JERRY_DEVICE_HR_PWM_0_AMPLITUDE:
-                register_values[i] = (uint16_t)regs->pwm_0_amplitude;
-                break;
-            case JERRY_DEVICE_HR_PWM_0_PHASE:
-                register_values[i] = (uint16_t)regs->pwm_0_phase;
-                break;
-            case JERRY_DEVICE_HR_PWM_1_AMPLITUDE:
-                register_values[i] = (uint16_t)regs->pwm_1_amplitude;
-                break;
-            case JERRY_DEVICE_HR_PWM_1_PHASE:
-                register_values[i] = (uint16_t)regs->pwm_1_phase;
-                break;
-            case JERRY_DEVICE_HR_PWM_2_AMPLITUDE:
-                register_values[i] = (uint16_t)regs->pwm_2_amplitude;
-                break;
-            case JERRY_DEVICE_HR_PWM_2_PHASE:
-                register_values[i] = (uint16_t)regs->pwm_2_phase;
-                break;
-            case JERRY_DEVICE_HR_PWM_3_AMPLITUDE:
-                register_values[i] = (uint16_t)regs->pwm_3_amplitude;
-                break;
-            case JERRY_DEVICE_HR_PWM_3_PHASE:
-                register_values[i] = (uint16_t)regs->pwm_3_phase;
-                break;
-            case JERRY_DEVICE_HR_ADC_0_VALUE:
-                register_values[i] = (uint16_t)regs->adc_0_value;
-                break;
-            case JERRY_DEVICE_HR_ADC_1_VALUE:
-                register_values[i] = (uint16_t)regs->adc_1_value;
-                break;
-            case JERRY_DEVICE_HR_ADC_2_VALUE:
-                register_values[i] = (uint16_t)regs->adc_2_value;
-                break;
-            case JERRY_DEVICE_HR_ADC_3_VALUE:
-                register_values[i] = (uint16_t)regs->adc_3_value;
-                break;
-            case JERRY_DEVICE_HR_SYSTEM_TICK_LOW:
-                register_values[i] = (uint16_t)regs->system_tick_low;
-                break;
-            case JERRY_DEVICE_HR_SYSTEM_TICK_HIGH:
-                register_values[i] = (uint16_t)regs->system_tick_high;
-                break;
-            case JERRY_DEVICE_HR_RTC_YEAR:
-                register_values[i] = (uint16_t)regs->rtc_year;
-                break;
-            case JERRY_DEVICE_HR_RTC_MONTH:
-                register_values[i] = (uint16_t)regs->rtc_month;
-                break;
-            case JERRY_DEVICE_HR_RTC_DAY:
-                register_values[i] = (uint16_t)regs->rtc_day;
-                break;
-            case JERRY_DEVICE_HR_RTC_HOUR:
-                register_values[i] = (uint16_t)regs->rtc_hour;
-                break;
-            case JERRY_DEVICE_HR_RTC_MINUTE:
-                register_values[i] = (uint16_t)regs->rtc_minute;
-                break;
-            case JERRY_DEVICE_HR_RTC_SECOND:
-                register_values[i] = (uint16_t)regs->rtc_second;
-                break;
-            case JERRY_DEVICE_HR_APP_VERSION_MAJOR:
-                /* Refresh from compile-time constants before reading */
-                regs->app_version_major = APP_VERSION_MAJOR;
-                register_values[i]      = (uint16_t)regs->app_version_major;
-                break;
-            case JERRY_DEVICE_HR_APP_VERSION_MINOR:
-                regs->app_version_minor = APP_VERSION_MINOR;
-                register_values[i]      = (uint16_t)regs->app_version_minor;
-                break;
-            case JERRY_DEVICE_HR_APP_VERSION_PATCH:
-                regs->app_version_patch = APP_VERSION_PATCH;
-                register_values[i]      = (uint16_t)regs->app_version_patch;
-                break;
-            case JERRY_DEVICE_HR_APP_BUILD_NUMBER:
-            case JERRY_DEVICE_HR_APP_BUILD_NUMBER + 1U:
-                u32_word_to_reg((uint32_t)regs->app_build_number,
-                                addr - JERRY_DEVICE_HR_APP_BUILD_NUMBER,
-                                &register_values[i]);
-                break;
-
-            /* ADC0 Calibration (BUG-02: write to relative slot
-             * register_values[i], one word per register, not the absolute
-             * register address) */
-            case JERRY_DEVICE_HR_ADC_0_SCALE_FACTOR:
-            case JERRY_DEVICE_HR_ADC_0_SCALE_FACTOR + 1U:
-                f32_word_to_reg(regs->adc_0_scale_factor,
-                                addr - JERRY_DEVICE_HR_ADC_0_SCALE_FACTOR,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_HR_ADC_0_OFFSET_TERM:
-            case JERRY_DEVICE_HR_ADC_0_OFFSET_TERM + 1U:
-                f32_word_to_reg(regs->adc_0_offset_term,
-                                addr - JERRY_DEVICE_HR_ADC_0_OFFSET_TERM,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_HR_ADC_0_DEAD_ZONE:
-            case JERRY_DEVICE_HR_ADC_0_DEAD_ZONE + 1U:
-                f32_word_to_reg(regs->adc_0_dead_zone,
-                                addr - JERRY_DEVICE_HR_ADC_0_DEAD_ZONE,
-                                &register_values[i]);
-                break;
-
-            /* ADC1 Calibration */
-            case JERRY_DEVICE_HR_ADC_1_SCALE_FACTOR:
-            case JERRY_DEVICE_HR_ADC_1_SCALE_FACTOR + 1U:
-                f32_word_to_reg(regs->adc_1_scale_factor,
-                                addr - JERRY_DEVICE_HR_ADC_1_SCALE_FACTOR,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_HR_ADC_1_OFFSET_TERM:
-            case JERRY_DEVICE_HR_ADC_1_OFFSET_TERM + 1U:
-                f32_word_to_reg(regs->adc_1_offset_term,
-                                addr - JERRY_DEVICE_HR_ADC_1_OFFSET_TERM,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_HR_ADC_1_DEAD_ZONE:
-            case JERRY_DEVICE_HR_ADC_1_DEAD_ZONE + 1U:
-                f32_word_to_reg(regs->adc_1_dead_zone,
-                                addr - JERRY_DEVICE_HR_ADC_1_DEAD_ZONE,
-                                &register_values[i]);
-                break;
-
-            /* ADC2 Calibration */
-            case JERRY_DEVICE_HR_ADC_2_SCALE_FACTOR:
-            case JERRY_DEVICE_HR_ADC_2_SCALE_FACTOR + 1U:
-                f32_word_to_reg(regs->adc_2_scale_factor,
-                                addr - JERRY_DEVICE_HR_ADC_2_SCALE_FACTOR,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_HR_ADC_2_OFFSET_TERM:
-            case JERRY_DEVICE_HR_ADC_2_OFFSET_TERM + 1U:
-                f32_word_to_reg(regs->adc_2_offset_term,
-                                addr - JERRY_DEVICE_HR_ADC_2_OFFSET_TERM,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_HR_ADC_2_DEAD_ZONE:
-            case JERRY_DEVICE_HR_ADC_2_DEAD_ZONE + 1U:
-                f32_word_to_reg(regs->adc_2_dead_zone,
-                                addr - JERRY_DEVICE_HR_ADC_2_DEAD_ZONE,
-                                &register_values[i]);
-                break;
-
-            /* ADC3 Calibration */
-            case JERRY_DEVICE_HR_ADC_3_SCALE_FACTOR:
-            case JERRY_DEVICE_HR_ADC_3_SCALE_FACTOR + 1U:
-                f32_word_to_reg(regs->adc_3_scale_factor,
-                                addr - JERRY_DEVICE_HR_ADC_3_SCALE_FACTOR,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_HR_ADC_3_OFFSET_TERM:
-            case JERRY_DEVICE_HR_ADC_3_OFFSET_TERM + 1U:
-                f32_word_to_reg(regs->adc_3_offset_term,
-                                addr - JERRY_DEVICE_HR_ADC_3_OFFSET_TERM,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_HR_ADC_3_DEAD_ZONE:
-            case JERRY_DEVICE_HR_ADC_3_DEAD_ZONE + 1U:
-                f32_word_to_reg(regs->adc_3_dead_zone,
-                                addr - JERRY_DEVICE_HR_ADC_3_DEAD_ZONE,
-                                &register_values[i]);
-                break;
-
-            case JERRY_DEVICE_HR_SNTP_SERVER_IP:
-            case JERRY_DEVICE_HR_SNTP_SERVER_IP + 1:
-                u32_word_to_reg((uint32_t)regs->sntp_server_ip,
-                                addr - JERRY_DEVICE_HR_SNTP_SERVER_IP,
-                                &register_values[i]);
-                break;
-
-            case JERRY_DEVICE_HR_LAST_OPERATION_INFO:
-            case JERRY_DEVICE_HR_LAST_OPERATION_INFO + 1:
-                u32_word_to_reg((uint32_t)regs->last_operation_info,
-                                addr - JERRY_DEVICE_HR_LAST_OPERATION_INFO,
-                                &register_values[i]);
-                break;
-
-            default:
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+            ex = read_raw32_word(ctx, entry32->dp_id, word_idx, out_reg);
+        }
+        else
+        {
+            uint32_t            uval = 0U;
+            DataPool_StatusType st =
+                DataPool_Read(ctx, entry32->dp_id, &uval, sizeof(uval));
+            ex = dp_status_to_modbus_exception(st);
+            if (ex == MODBUS_EXCEPTION_NONE)
+            {
+                u32_word_to_reg(uval, word_idx, out_reg);
+            }
+        }
+    }
+    else
+    {
+        const modbus_reg16_map_t *entry16 = find_hr16_entry(addr);
+        if (entry16 != NULL)
+        {
+            ex = read_u16_item(ctx, entry16->dp_id, out_reg);
+        }
+        else
+        {
+            switch (addr)
+            {
+                case JERRY_DEVICE_HR_APP_VERSION_MAJOR:
+                    (void)DataPool_Set_AppVersionMajor(
+                        ctx, (uint16_t)APP_VERSION_MAJOR);
+                    *out_reg = (uint16_t)APP_VERSION_MAJOR;
+                    break;
+                case JERRY_DEVICE_HR_APP_VERSION_MINOR:
+                    (void)DataPool_Set_AppVersionMinor(
+                        ctx, (uint16_t)APP_VERSION_MINOR);
+                    *out_reg = (uint16_t)APP_VERSION_MINOR;
+                    break;
+                case JERRY_DEVICE_HR_APP_VERSION_PATCH:
+                    (void)DataPool_Set_AppVersionPatch(
+                        ctx, (uint16_t)APP_VERSION_PATCH);
+                    *out_reg = (uint16_t)APP_VERSION_PATCH;
+                    break;
+                case JERRY_DEVICE_HR_APP_BUILD_NUMBER:
+                case JERRY_DEVICE_HR_APP_BUILD_NUMBER + 1U:
+                {
+                    uint32_t            build_num = 0U;
+                    DataPool_StatusType st =
+                        DataPool_Get_AppBuildNumber(ctx, &build_num);
+                    ex = dp_status_to_modbus_exception(st);
+                    if (ex == MODBUS_EXCEPTION_NONE)
+                    {
+                        uint16_t word_idx =
+                            (uint16_t)(addr - JERRY_DEVICE_HR_APP_BUILD_NUMBER);
+                        u32_word_to_reg(build_num, word_idx, out_reg);
+                    }
+                    break;
+                }
+                default:
+                    ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+                    break;
+            }
         }
     }
 
-    return MODBUS_EXCEPTION_NONE;
+    return ex;
 }
 
-/**
- * @brief Write single register callback (FC06)
- */
+modbus_exception_t modbus_cb_read_holding_registers(uint16_t  start_address,
+                                                    uint16_t  quantity,
+                                                    uint16_t *register_values)
+{
+    DataPool_CtxType  *ctx = AppDataPool_GetCtx();
+    modbus_exception_t ex  = MODBUS_EXCEPTION_NONE;
+
+    if (quantity == 0U)
+    {
+        ex = MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
+    }
+    else
+    {
+        uint16_t end_address = (uint16_t)((start_address + quantity) - 1U);
+
+        if (!ADDR_IN_RANGE_FROM_ZERO(start_address, JERRY_DEVICE_HR_MAX_ADDR) ||
+            !ADDR_IN_RANGE_FROM_ZERO(end_address, JERRY_DEVICE_HR_MAX_ADDR))
+        {
+            ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+        }
+        else
+        {
+            snapshot_hr_volatiles(ctx, start_address, end_address);
+
+            for (uint16_t i = 0U;
+                 (i < quantity) && (ex == MODBUS_EXCEPTION_NONE); i++)
+            {
+                uint16_t addr = (uint16_t)(start_address + i);
+                ex            = read_single_hr(ctx, addr, &register_values[i]);
+            }
+        }
+    }
+
+    return ex;
+}
+
 modbus_exception_t modbus_cb_write_single_register(uint16_t address,
                                                    uint16_t value)
 {
-    jerry_device_holding_registers_t *regs =
-        jerry_device_get_holding_registers();
+    DataPool_CtxType         *ctx     = AppDataPool_GetCtx();
+    const modbus_reg32_map_t *entry32 = find_hr32_entry(address);
+    modbus_exception_t        ex      = MODBUS_EXCEPTION_NONE;
 
-    switch (address)
+    if (entry32 != NULL)
     {
-        case JERRY_DEVICE_HR_PWM_0_AMPLITUDE:
-            /* Validate value range */
-            if (value > 10000U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->pwm_0_amplitude = value;
-            BSP_SinePwm_Update(1, (float)regs->pwm_0_amplitude / 10000.0f,
-                               regs->pwm_0_phase);
-            break;
-        case JERRY_DEVICE_HR_PWM_0_PHASE:
-            /* Validate value range */
-            if (value > 360U && value != 0xFFFFU)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->pwm_0_phase = value;
-            BSP_SinePwm_Update(1, (float)regs->pwm_0_amplitude / 10000.0f,
-                               regs->pwm_0_phase);
-            break;
-        case JERRY_DEVICE_HR_PWM_1_AMPLITUDE:
-            /* Validate value range */
-            if (value > 10000U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->pwm_1_amplitude = value;
-            BSP_SinePwm_Update(2, (float)regs->pwm_1_amplitude / 10000.0f,
-                               regs->pwm_1_phase);
-            break;
-        case JERRY_DEVICE_HR_PWM_1_PHASE:
-            /* Validate value range */
-            if (value > 360U && value != 0xFFFFU)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->pwm_1_phase = value;
-            BSP_SinePwm_Update(2, (float)regs->pwm_1_amplitude / 10000.0f,
-                               regs->pwm_1_phase);
-            break;
-        case JERRY_DEVICE_HR_PWM_2_AMPLITUDE:
-            /* Validate value range */
-            if (value > 10000U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->pwm_2_amplitude = value;
-            BSP_SinePwm_Update(3, (float)regs->pwm_2_amplitude / 10000.0f,
-                               regs->pwm_2_phase);
-            break;
-        case JERRY_DEVICE_HR_PWM_2_PHASE:
-            /* Validate value range */
-            if (value > 360U && value != 0xFFFFU)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->pwm_2_phase = value;
-            BSP_SinePwm_Update(3, (float)regs->pwm_2_amplitude / 10000.0f,
-                               regs->pwm_2_phase);
-            break;
-        case JERRY_DEVICE_HR_PWM_3_AMPLITUDE:
-            /* Validate value range */
-            if (value > 10000U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->pwm_3_amplitude = value;
-            BSP_SinePwm_Update(4, (float)regs->pwm_3_amplitude / 10000.0f,
-                               regs->pwm_3_phase);
-            break;
-        case JERRY_DEVICE_HR_PWM_3_PHASE:
-            /* Validate value range */
-            if (value > 360U && value != 0xFFFFU)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->pwm_3_phase = value;
-            BSP_SinePwm_Update(4, (float)regs->pwm_3_amplitude / 10000.0f,
-                               regs->pwm_3_phase);
-            break;
-        case JERRY_DEVICE_HR_RTC_YEAR:
-            /* Validate value range */
-            if (value < 2000U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            if (value > 2099U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->rtc_year = value;
-            break;
-        case JERRY_DEVICE_HR_RTC_MONTH:
-            /* Validate value range */
-            if (value < 1U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            if (value > 12U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->rtc_month = value;
-            break;
-        case JERRY_DEVICE_HR_RTC_DAY:
-            /* Validate value range */
-            if (value < 1U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            if (value > 31U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->rtc_day = value;
-            break;
-        case JERRY_DEVICE_HR_RTC_HOUR:
-            /* Validate value range */
-            if (value > 23U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->rtc_hour = value;
-            break;
-        case JERRY_DEVICE_HR_RTC_MINUTE:
-            /* Validate value range */
-            if (value > 59U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->rtc_minute = value;
-            break;
-        case JERRY_DEVICE_HR_RTC_SECOND:
-            /* Validate value range */
-            if (value > 59U)
-            {
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
-            }
-            regs->rtc_second = value;
-            break;
+        uint16_t word_idx = (uint16_t)(address - entry32->base_addr);
 
-        case JERRY_DEVICE_HR_KEY1:
-            regs->key1 = value;
-            break;
-
-        case JERRY_DEVICE_HR_KEY2:
+        if (entry32->is_float)
         {
-            bsp_error_t err = BSP_OK;
-            if (KEY1_UNLOCK_VALUE == regs->key1 && KEY2_UNLOCK_VALUE == value)
+            uint8_t             raw[4] = {0U, 0U, 0U, 0U};
+            DataPool_StatusType st =
+                DataPool_Read(ctx, entry32->dp_id, raw, sizeof(raw));
+
+            ex = dp_status_to_modbus_exception(st);
+            if (ex == MODBUS_EXCEPTION_NONE)
             {
-                do
+                if ((word_idx & 1U) != 0U)
                 {
-                    err = update_calibration(MODBUS_NVM_ADC_0_SCALE_FACTOR,
-                                             regs->adc_0_scale_factor);
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_0_OFFSET_TERM,
-                                             regs->adc_0_offset_term);
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_0_DEAD_ZONE,
-                                             regs->adc_0_dead_zone);
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_1_SCALE_FACTOR,
-                                             (regs->adc_1_scale_factor));
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_1_OFFSET_TERM,
-                                             (regs->adc_1_offset_term));
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_1_DEAD_ZONE,
-                                             (regs->adc_1_dead_zone));
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_2_SCALE_FACTOR,
-                                             (regs->adc_2_scale_factor));
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_2_OFFSET_TERM,
-                                             (regs->adc_2_offset_term));
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_2_DEAD_ZONE,
-                                             (regs->adc_2_dead_zone));
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_3_SCALE_FACTOR,
-                                             (regs->adc_3_scale_factor));
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_3_OFFSET_TERM,
-                                             (regs->adc_3_offset_term));
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                    err = update_calibration(MODBUS_NVM_ADC_3_DEAD_ZONE,
-                                             (regs->adc_3_dead_zone));
-
-                    if (err != BSP_OK)
-                    {
-                        break;
-                    }
-
-                } while (false);
+                    raw[2] = (uint8_t)(value & 0xFFU);
+                    raw[3] = (uint8_t)(value >> 8U);
+                }
+                else
+                {
+                    raw[0] = (uint8_t)(value & 0xFFU);
+                    raw[1] = (uint8_t)(value >> 8U);
+                }
+                st = DataPool_Write(ctx, entry32->dp_id, raw, sizeof(raw));
+                ex = dp_status_to_modbus_exception(st);
             }
+        }
+        else
+        {
+            uint32_t            uval = 0U;
+            DataPool_StatusType st =
+                DataPool_Read(ctx, entry32->dp_id, &uval, sizeof(uval));
 
-            /* reset them back to init value */
-            regs->key1 = 0;
-            regs->key2 = 0;
-
-            if (err != BSP_OK)
+            ex = dp_status_to_modbus_exception(st);
+            if (ex == MODBUS_EXCEPTION_NONE)
             {
-                return MODBUS_EXCEPTION_SLAVE_DEVICE_FAILURE;
+                uint32_t word32 = (uint32_t)value;
+                if ((word_idx & 1U) != 0U)
+                {
+                    uval = (uval & 0xFFFF0000UL) | word32;
+                }
+                else
+                {
+                    uval = (uval & 0x0000FFFFUL) | (word32 << 16U);
+                }
+                st = DataPool_Write(ctx, entry32->dp_id, &uval, sizeof(uval));
+                ex = dp_status_to_modbus_exception(st);
             }
         }
-        break;
+    }
+    else
+    {
+        switch (address)
+        {
+            case JERRY_DEVICE_HR_PWM_0_AMPLITUDE:
+                ex = update_pwm_channel(ctx, 0U, true, value);
+                break;
+            case JERRY_DEVICE_HR_PWM_0_PHASE:
+                ex = update_pwm_channel(ctx, 0U, false, value);
+                break;
+            case JERRY_DEVICE_HR_PWM_1_AMPLITUDE:
+                ex = update_pwm_channel(ctx, 1U, true, value);
+                break;
+            case JERRY_DEVICE_HR_PWM_1_PHASE:
+                ex = update_pwm_channel(ctx, 1U, false, value);
+                break;
+            case JERRY_DEVICE_HR_PWM_2_AMPLITUDE:
+                ex = update_pwm_channel(ctx, 2U, true, value);
+                break;
+            case JERRY_DEVICE_HR_PWM_2_PHASE:
+                ex = update_pwm_channel(ctx, 2U, false, value);
+                break;
+            case JERRY_DEVICE_HR_PWM_3_AMPLITUDE:
+                ex = update_pwm_channel(ctx, 3U, true, value);
+                break;
+            case JERRY_DEVICE_HR_PWM_3_PHASE:
+                ex = update_pwm_channel(ctx, 3U, false, value);
+                break;
 
-        /* ADC calibration float registers (scale factor, offset term, dead
-         * zone). Each float occupies 2 consecutive Modbus registers (big-endian
-         * IEEE 754): ADDR   = u16[0] (high word) ADDR+1 = u16[1] (low word) On
-         * each single-register write, the current float value is read back, the
-         * relevant half-word is updated, and the result is written back. */
+            case JERRY_DEVICE_HR_RTC_YEAR:
+                ex = write_u16_item(ctx, DATA_POOL_ID_RTCYEAR, value);
+                break;
+            case JERRY_DEVICE_HR_RTC_MONTH:
+                ex = write_u16_item(ctx, DATA_POOL_ID_RTCMONTH, value);
+                break;
+            case JERRY_DEVICE_HR_RTC_DAY:
+                ex = write_u16_item(ctx, DATA_POOL_ID_RTCDAY, value);
+                break;
+            case JERRY_DEVICE_HR_RTC_HOUR:
+                ex = write_u16_item(ctx, DATA_POOL_ID_RTCHOUR, value);
+                break;
+            case JERRY_DEVICE_HR_RTC_MINUTE:
+                ex = write_u16_item(ctx, DATA_POOL_ID_RTCMINUTE, value);
+                break;
+            case JERRY_DEVICE_HR_RTC_SECOND:
+                ex = write_u16_item(ctx, DATA_POOL_ID_RTCSECOND, value);
+                break;
 
-        /* ADC 0 calibration */
-        case JERRY_DEVICE_HR_ADC_0_SCALE_FACTOR:
-        case JERRY_DEVICE_HR_ADC_0_SCALE_FACTOR + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_0_scale_factor;
-            num.u16[address - JERRY_DEVICE_HR_ADC_0_SCALE_FACTOR] = value;
-            regs->adc_0_scale_factor                              = num.f32;
-            break;
-        }
-        case JERRY_DEVICE_HR_ADC_0_OFFSET_TERM:
-        case JERRY_DEVICE_HR_ADC_0_OFFSET_TERM + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_0_offset_term;
-            num.u16[address - JERRY_DEVICE_HR_ADC_0_OFFSET_TERM] = value;
-            regs->adc_0_offset_term                              = num.f32;
-            break;
-        }
-        case JERRY_DEVICE_HR_ADC_0_DEAD_ZONE:
-        case JERRY_DEVICE_HR_ADC_0_DEAD_ZONE + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_0_dead_zone;
-            num.u16[address - JERRY_DEVICE_HR_ADC_0_DEAD_ZONE] = value;
-            regs->adc_0_dead_zone                              = num.f32;
-            break;
-        }
+            case JERRY_DEVICE_HR_KEY1:
+                ex = write_u16_item(ctx, DATA_POOL_ID_KEY1, value);
+                break;
 
-        /* ADC 1 calibration */
-        case JERRY_DEVICE_HR_ADC_1_SCALE_FACTOR:
-        case JERRY_DEVICE_HR_ADC_1_SCALE_FACTOR + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_1_scale_factor;
-            num.u16[address - JERRY_DEVICE_HR_ADC_1_SCALE_FACTOR] = value;
-            regs->adc_1_scale_factor                              = num.f32;
-            break;
-        }
-        case JERRY_DEVICE_HR_ADC_1_OFFSET_TERM:
-        case JERRY_DEVICE_HR_ADC_1_OFFSET_TERM + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_1_offset_term;
-            num.u16[address - JERRY_DEVICE_HR_ADC_1_OFFSET_TERM] = value;
-            regs->adc_1_offset_term                              = num.f32;
-            break;
-        }
-        case JERRY_DEVICE_HR_ADC_1_DEAD_ZONE:
-        case JERRY_DEVICE_HR_ADC_1_DEAD_ZONE + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_1_dead_zone;
-            num.u16[address - JERRY_DEVICE_HR_ADC_1_DEAD_ZONE] = value;
-            regs->adc_1_dead_zone                              = num.f32;
-            break;
-        }
+            case JERRY_DEVICE_HR_KEY2:
+            {
+                uint16_t            key1 = 0U;
+                DataPool_StatusType st   = DATA_POOL_OK;
 
-        /* ADC 2 calibration */
-        case JERRY_DEVICE_HR_ADC_2_SCALE_FACTOR:
-        case JERRY_DEVICE_HR_ADC_2_SCALE_FACTOR + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_2_scale_factor;
-            num.u16[address - JERRY_DEVICE_HR_ADC_2_SCALE_FACTOR] = value;
-            regs->adc_2_scale_factor                              = num.f32;
-            break;
-        }
-        case JERRY_DEVICE_HR_ADC_2_OFFSET_TERM:
-        case JERRY_DEVICE_HR_ADC_2_OFFSET_TERM + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_2_offset_term;
-            num.u16[address - JERRY_DEVICE_HR_ADC_2_OFFSET_TERM] = value;
-            regs->adc_2_offset_term                              = num.f32;
-            break;
-        }
-        case JERRY_DEVICE_HR_ADC_2_DEAD_ZONE:
-        case JERRY_DEVICE_HR_ADC_2_DEAD_ZONE + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_2_dead_zone;
-            num.u16[address - JERRY_DEVICE_HR_ADC_2_DEAD_ZONE] = value;
-            regs->adc_2_dead_zone                              = num.f32;
-            break;
-        }
+                (void)DataPool_Get_Key1(ctx, &key1);
+                if ((KEY1_UNLOCK_VALUE == key1) && (KEY2_UNLOCK_VALUE == value))
+                {
+                    st = save_adc_calibration(ctx);
+                }
 
-        /* ADC 3 calibration */
-        case JERRY_DEVICE_HR_ADC_3_SCALE_FACTOR:
-        case JERRY_DEVICE_HR_ADC_3_SCALE_FACTOR + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_3_scale_factor;
-            num.u16[address - JERRY_DEVICE_HR_ADC_3_SCALE_FACTOR] = value;
-            regs->adc_3_scale_factor                              = num.f32;
-            break;
-        }
-        case JERRY_DEVICE_HR_ADC_3_OFFSET_TERM:
-        case JERRY_DEVICE_HR_ADC_3_OFFSET_TERM + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_3_offset_term;
-            num.u16[address - JERRY_DEVICE_HR_ADC_3_OFFSET_TERM] = value;
-            regs->adc_3_offset_term                              = num.f32;
-            break;
-        }
-        case JERRY_DEVICE_HR_ADC_3_DEAD_ZONE:
-        case JERRY_DEVICE_HR_ADC_3_DEAD_ZONE + 1U:
-        {
-            unpack_float_t num;
-            num.f32 = regs->adc_3_dead_zone;
-            num.u16[address - JERRY_DEVICE_HR_ADC_3_DEAD_ZONE] = value;
-            regs->adc_3_dead_zone                              = num.f32;
-            break;
-        }
+                (void)DataPool_Set_Key1(ctx, 0U);
+                (void)DataPool_Set_Key2(ctx, 0U);
 
-        case JERRY_DEVICE_HR_SNTP_SERVER_IP:
-        case JERRY_DEVICE_HR_SNTP_SERVER_IP + 1:
-        {
-            unpack_float_t ip;
-            ip.u32 = regs->sntp_server_ip;
-            ip.u16[address - JERRY_DEVICE_HR_SNTP_SERVER_IP] = value;
-            regs->sntp_server_ip                             = ip.u32;
+                ex = dp_status_to_modbus_exception(st);
+                break;
+            }
+
+            /* Version and build number registers are read-only; ignore writes
+             * so bulk-write masters spanning these addresses do not fail. */
+            case JERRY_DEVICE_HR_APP_VERSION_MAJOR:
+            case JERRY_DEVICE_HR_APP_VERSION_MINOR:
+            case JERRY_DEVICE_HR_APP_VERSION_PATCH:
+            case JERRY_DEVICE_HR_APP_BUILD_NUMBER:
+            case JERRY_DEVICE_HR_APP_BUILD_NUMBER + 1U:
+                ex = MODBUS_EXCEPTION_NONE;
+                break;
+
+            default:
+                ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+                break;
         }
-        break;
-
-        case JERRY_DEVICE_HR_LAST_OPERATION_INFO:
-        case JERRY_DEVICE_HR_LAST_OPERATION_INFO + 1U:
-        {
-            unpack_float_t op;
-            op.u32 = regs->last_operation_info;
-            op.u16[address - JERRY_DEVICE_HR_LAST_OPERATION_INFO] = value;
-            regs->last_operation_info                             = op.u32;
-        }
-        break;
-
-        /* Version and build number registers are read-only.
-         * Writes are silently ignored so bulk-write masters that include
-         * these addresses in a range do not receive an exception. */
-        case JERRY_DEVICE_HR_APP_VERSION_MAJOR:
-        case JERRY_DEVICE_HR_APP_VERSION_MINOR:
-        case JERRY_DEVICE_HR_APP_VERSION_PATCH:
-        case JERRY_DEVICE_HR_APP_BUILD_NUMBER:
-        case JERRY_DEVICE_HR_APP_BUILD_NUMBER + 1U:
-            break;
-
-        default:
-            return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
     }
 
-    return MODBUS_EXCEPTION_NONE;
+    return ex;
 }
 
-/**
- * @brief Write multiple registers callback (FC16)
- */
 modbus_exception_t modbus_cb_write_multiple_registers(
     uint16_t start_address, uint16_t quantity, const uint16_t *register_values)
 {
-    modbus_exception_t result;
+    DataPool_CtxType  *ctx = AppDataPool_GetCtx();
+    modbus_exception_t ex  = MODBUS_EXCEPTION_NONE;
+    uint16_t           i   = 0U;
 
-    for (uint16_t i = 0U; i < quantity; i++)
+    while ((i < quantity) && (ex == MODBUS_EXCEPTION_NONE))
     {
-        result = modbus_cb_write_single_register(start_address + i,
-                                                 register_values[i]);
-        if (result != MODBUS_EXCEPTION_NONE)
+        uint16_t                  addr    = (uint16_t)(start_address + i);
+        const modbus_reg32_map_t *entry32 = find_hr32_entry(addr);
+
+        /* Assemble complete 32-bit pairs atomically before DataPool_Write()
+         * so intermediate half-word floats cannot trigger NaN/range errors. */
+        if ((entry32 != NULL) && (addr == entry32->base_addr) &&
+            ((uint16_t)(i + 1U) < quantity))
         {
-            return result;
+            uint16_t words[2];
+            words[0] = register_values[i];
+            words[1] = register_values[i + 1U];
+
+            ex = write_hr32_words(ctx, entry32, words);
+            i  = (uint16_t)(i + 2U);
+        }
+        else
+        {
+            ex = modbus_cb_write_single_register(addr, register_values[i]);
+            i  = (uint16_t)(i + 1U);
         }
     }
 
-    return MODBUS_EXCEPTION_NONE;
+    return ex;
 }
 
 /* ==========================================================================
  * Input Register Callbacks (FC04)
  * ========================================================================== */
 
-/**
- * @brief Read input registers callback (FC04)
- */
+static modbus_exception_t snapshot_ir_volatiles(DataPool_CtxType *ctx,
+                                                uint16_t          start_address,
+                                                uint16_t          end_address)
+{
+    modbus_exception_t ex = MODBUS_EXCEPTION_NONE;
+
+    if (range_includes_pair(start_address, end_address,
+                            JERRY_DEVICE_IR_ADC_0_CALIBRATED_VALUE))
+    {
+        ex = sample_calibrated_to_pool(
+            ctx, BSP_ADC1_CHANNEL_A0, DATA_POOL_ID_ADC0SCALINGFACTOR,
+            DATA_POOL_ID_ADC0OFFSETTERM, DATA_POOL_ID_ADC0DEADZONE,
+            DATA_POOL_ID_ADC0CALIBRATEDVALUE);
+    }
+
+    if ((ex == MODBUS_EXCEPTION_NONE) &&
+        range_includes_pair(start_address, end_address,
+                            JERRY_DEVICE_IR_ADC_1_CALIBRATED_VALUE))
+    {
+        ex = sample_calibrated_to_pool(
+            ctx, BSP_ADC1_CHANNEL_A1, DATA_POOL_ID_ADC1SCALINGFACTOR,
+            DATA_POOL_ID_ADC1OFFSETTERM, DATA_POOL_ID_ADC1DEADZONE,
+            DATA_POOL_ID_ADC1CALIBRATEDVALUE);
+    }
+
+    if ((ex == MODBUS_EXCEPTION_NONE) &&
+        range_includes_pair(start_address, end_address,
+                            JERRY_DEVICE_IR_ADC_2_CALIBRATED_VALUE))
+    {
+        ex = sample_calibrated_to_pool(
+            ctx, BSP_ADC1_CHANNEL_A2, DATA_POOL_ID_ADC2SCALINGFACTOR,
+            DATA_POOL_ID_ADC2OFFSETTERM, DATA_POOL_ID_ADC2DEADZONE,
+            DATA_POOL_ID_ADC2CALIBRATEDVALUE);
+    }
+
+    if ((ex == MODBUS_EXCEPTION_NONE) &&
+        range_includes_pair(start_address, end_address,
+                            JERRY_DEVICE_IR_ADC_3_CALIBRATED_VALUE))
+    {
+        ex = sample_calibrated_to_pool(
+            ctx, BSP_ADC1_CHANNEL_A3, DATA_POOL_ID_ADC3SCALINGFACTOR,
+            DATA_POOL_ID_ADC3OFFSETTERM, DATA_POOL_ID_ADC3DEADZONE,
+            DATA_POOL_ID_ADC3CALIBRATEDVALUE);
+    }
+
+    if ((ex == MODBUS_EXCEPTION_NONE) &&
+        range_includes_pair(start_address, end_address,
+                            JERRY_DEVICE_IR_APP_BUILD_NUMBER))
+    {
+        (void)DataPool_Set_AppBuildNumber(ctx, (uint32_t)APP_BUILD_NUMBER);
+    }
+
+    return ex;
+}
+
+static modbus_exception_t read_single_ir(DataPool_CtxType *ctx, uint16_t addr,
+                                         uint16_t *out_reg)
+{
+    modbus_exception_t ex = MODBUS_EXCEPTION_NONE;
+
+    switch (addr)
+    {
+        case JERRY_DEVICE_IR_ADC_0_VALUE:
+            ex = read_u16_item(ctx, DATA_POOL_ID_ADC0RAW, out_reg);
+            break;
+        case JERRY_DEVICE_IR_ADC_1_VALUE:
+            ex = read_u16_item(ctx, DATA_POOL_ID_ADC1RAW, out_reg);
+            break;
+        case JERRY_DEVICE_IR_ADC_2_VALUE:
+            ex = read_u16_item(ctx, DATA_POOL_ID_ADC2RAW, out_reg);
+            break;
+        case JERRY_DEVICE_IR_ADC_3_VALUE:
+            ex = read_u16_item(ctx, DATA_POOL_ID_ADC3RAW, out_reg);
+            break;
+        case JERRY_DEVICE_IR_ADC_0_CALIBRATED_VALUE:
+        case JERRY_DEVICE_IR_ADC_0_CALIBRATED_VALUE + 1U:
+        {
+            uint16_t word_idx =
+                (uint16_t)(addr - JERRY_DEVICE_IR_ADC_0_CALIBRATED_VALUE);
+            ex = read_raw32_word(ctx, DATA_POOL_ID_ADC0CALIBRATEDVALUE,
+                                 word_idx, out_reg);
+            break;
+        }
+        case JERRY_DEVICE_IR_ADC_1_CALIBRATED_VALUE:
+        case JERRY_DEVICE_IR_ADC_1_CALIBRATED_VALUE + 1U:
+        {
+            uint16_t word_idx =
+                (uint16_t)(addr - JERRY_DEVICE_IR_ADC_1_CALIBRATED_VALUE);
+            ex = read_raw32_word(ctx, DATA_POOL_ID_ADC1CALIBRATEDVALUE,
+                                 word_idx, out_reg);
+            break;
+        }
+        case JERRY_DEVICE_IR_ADC_2_CALIBRATED_VALUE:
+        case JERRY_DEVICE_IR_ADC_2_CALIBRATED_VALUE + 1U:
+        {
+            uint16_t word_idx =
+                (uint16_t)(addr - JERRY_DEVICE_IR_ADC_2_CALIBRATED_VALUE);
+            ex = read_raw32_word(ctx, DATA_POOL_ID_ADC2CALIBRATEDVALUE,
+                                 word_idx, out_reg);
+            break;
+        }
+        case JERRY_DEVICE_IR_ADC_3_CALIBRATED_VALUE:
+        case JERRY_DEVICE_IR_ADC_3_CALIBRATED_VALUE + 1U:
+        {
+            uint16_t word_idx =
+                (uint16_t)(addr - JERRY_DEVICE_IR_ADC_3_CALIBRATED_VALUE);
+            ex = read_raw32_word(ctx, DATA_POOL_ID_ADC3CALIBRATEDVALUE,
+                                 word_idx, out_reg);
+            break;
+        }
+        case JERRY_DEVICE_IR_APP_VERSION_MAJOR:
+            (void)DataPool_Set_AppVersionMajor(ctx,
+                                               (uint16_t)APP_VERSION_MAJOR);
+            *out_reg = (uint16_t)APP_VERSION_MAJOR;
+            break;
+        case JERRY_DEVICE_IR_APP_VERSION_MINOR:
+            (void)DataPool_Set_AppVersionMinor(ctx,
+                                               (uint16_t)APP_VERSION_MINOR);
+            *out_reg = (uint16_t)APP_VERSION_MINOR;
+            break;
+        case JERRY_DEVICE_IR_APP_VERSION_PATCH:
+            (void)DataPool_Set_AppVersionPatch(ctx,
+                                               (uint16_t)APP_VERSION_PATCH);
+            *out_reg = (uint16_t)APP_VERSION_PATCH;
+            break;
+        case JERRY_DEVICE_IR_APP_BUILD_NUMBER:
+        case JERRY_DEVICE_IR_APP_BUILD_NUMBER + 1U:
+        {
+            uint32_t build_num = 0U;
+            ex                 = dp_status_to_modbus_exception(
+                DataPool_Get_AppBuildNumber(ctx, &build_num));
+            if (ex == MODBUS_EXCEPTION_NONE)
+            {
+                uint16_t word_idx =
+                    (uint16_t)(addr - JERRY_DEVICE_IR_APP_BUILD_NUMBER);
+                u32_word_to_reg(build_num, word_idx, out_reg);
+            }
+            break;
+        }
+        default:
+            ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+            break;
+    }
+
+    return ex;
+}
+
 modbus_exception_t modbus_cb_read_input_registers(uint16_t  start_address,
                                                   uint16_t  quantity,
                                                   uint16_t *register_values)
 {
-    jerry_device_input_registers_t *regs = jerry_device_get_input_registers();
-    const jerry_device_holding_registers_t *hrRegs =
-        jerry_device_get_holding_registers();
+    DataPool_CtxType  *ctx = AppDataPool_GetCtx();
+    modbus_exception_t ex  = MODBUS_EXCEPTION_NONE;
+
     if (quantity == 0U)
     {
-        return MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
+        ex = MODBUS_EXCEPTION_ILLEGAL_DATA_VALUE;
     }
-    uint16_t end_address = start_address + quantity - 1U;
+    else
+    {
+        uint16_t end_address = (uint16_t)((start_address + quantity) - 1U);
 
-    /* Validate address range */
-    if (!ADDR_IN_RANGE_FROM_ZERO(start_address, JERRY_DEVICE_IR_MAX_ADDR) ||
-        !ADDR_IN_RANGE_FROM_ZERO(end_address, JERRY_DEVICE_IR_MAX_ADDR))
-    {
-        return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
-    }
-
-    /* ---- Snapshot stage (BUG-19): sample each in-range calibrated value once
-     * ---- */
-
-    /* Sample calibrated ADC values if in range. */
-    if (range_includes(start_address, end_address,
-                       JERRY_DEVICE_IR_ADC_0_CALIBRATED_VALUE,
-                       JERRY_DEVICE_IR_ADC_0_CALIBRATED_VALUE + 1U))
-    {
-        sample_calibrated_into_struct(
-            BSP_ADC1_CHANNEL_A0, hrRegs->adc_0_scale_factor,
-            hrRegs->adc_0_offset_term, hrRegs->adc_0_dead_zone,
-            &regs->adc_0_calibrated_value);
-    }
-    if (range_includes(start_address, end_address,
-                       JERRY_DEVICE_IR_ADC_1_CALIBRATED_VALUE,
-                       JERRY_DEVICE_IR_ADC_1_CALIBRATED_VALUE + 1U))
-    {
-        sample_calibrated_into_struct(
-            BSP_ADC1_CHANNEL_A1, hrRegs->adc_1_scale_factor,
-            hrRegs->adc_1_offset_term, hrRegs->adc_1_dead_zone,
-            &regs->adc_1_calibrated_value);
-    }
-    if (range_includes(start_address, end_address,
-                       JERRY_DEVICE_IR_ADC_2_CALIBRATED_VALUE,
-                       JERRY_DEVICE_IR_ADC_2_CALIBRATED_VALUE + 1U))
-    {
-        sample_calibrated_into_struct(
-            BSP_ADC1_CHANNEL_A2, hrRegs->adc_2_scale_factor,
-            hrRegs->adc_2_offset_term, hrRegs->adc_2_dead_zone,
-            &regs->adc_2_calibrated_value);
-    }
-    if (range_includes(start_address, end_address,
-                       JERRY_DEVICE_IR_ADC_3_CALIBRATED_VALUE,
-                       JERRY_DEVICE_IR_ADC_3_CALIBRATED_VALUE + 1U))
-    {
-        sample_calibrated_into_struct(
-            BSP_ADC1_CHANNEL_A3, hrRegs->adc_3_scale_factor,
-            hrRegs->adc_3_offset_term, hrRegs->adc_3_dead_zone,
-            &regs->adc_3_calibrated_value);
-    }
-
-    /* Build number: refresh once. */
-    if (range_includes(start_address, end_address,
-                       JERRY_DEVICE_IR_APP_BUILD_NUMBER,
-                       JERRY_DEVICE_IR_APP_BUILD_NUMBER + 1U))
-    {
-        regs->app_build_number = APP_BUILD_NUMBER;
-    }
-
-    /* Read each register */
-    for (uint16_t i = 0U; i < quantity; i++)
-    {
-        uint16_t addr = start_address + i;
-
-        switch (addr)
+        if (!ADDR_IN_RANGE_FROM_ZERO(start_address, JERRY_DEVICE_IR_MAX_ADDR) ||
+            !ADDR_IN_RANGE_FROM_ZERO(end_address, JERRY_DEVICE_IR_MAX_ADDR))
         {
-            case JERRY_DEVICE_IR_ADC_0_VALUE:
-                register_values[i] = (uint16_t)regs->adc_0_value;
-                break;
-            case JERRY_DEVICE_IR_ADC_1_VALUE:
-                register_values[i] = (uint16_t)regs->adc_1_value;
-                break;
-            case JERRY_DEVICE_IR_ADC_2_VALUE:
-                register_values[i] = (uint16_t)regs->adc_2_value;
-                break;
-            case JERRY_DEVICE_IR_ADC_3_VALUE:
-                register_values[i] = (uint16_t)regs->adc_3_value;
-                break;
-            case JERRY_DEVICE_IR_ADC_0_CALIBRATED_VALUE:
-            case JERRY_DEVICE_IR_ADC_0_CALIBRATED_VALUE + 1:
-                f32_word_to_reg(regs->adc_0_calibrated_value,
-                                addr - JERRY_DEVICE_IR_ADC_0_CALIBRATED_VALUE,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_IR_ADC_1_CALIBRATED_VALUE:
-            case JERRY_DEVICE_IR_ADC_1_CALIBRATED_VALUE + 1:
-                f32_word_to_reg(regs->adc_1_calibrated_value,
-                                addr - JERRY_DEVICE_IR_ADC_1_CALIBRATED_VALUE,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_IR_ADC_2_CALIBRATED_VALUE:
-            case JERRY_DEVICE_IR_ADC_2_CALIBRATED_VALUE + 1:
-                f32_word_to_reg(regs->adc_2_calibrated_value,
-                                addr - JERRY_DEVICE_IR_ADC_2_CALIBRATED_VALUE,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_IR_ADC_3_CALIBRATED_VALUE:
-            case JERRY_DEVICE_IR_ADC_3_CALIBRATED_VALUE + 1:
-                f32_word_to_reg(regs->adc_3_calibrated_value,
-                                addr - JERRY_DEVICE_IR_ADC_3_CALIBRATED_VALUE,
-                                &register_values[i]);
-                break;
-            case JERRY_DEVICE_IR_APP_VERSION_MAJOR:
-                /* Refresh from compile-time constants before reading */
-                regs->app_version_major = APP_VERSION_MAJOR;
-                register_values[i]      = (uint16_t)regs->app_version_major;
-                break;
-            case JERRY_DEVICE_IR_APP_VERSION_MINOR:
-                regs->app_version_minor = APP_VERSION_MINOR;
-                register_values[i]      = (uint16_t)regs->app_version_minor;
-                break;
-            case JERRY_DEVICE_IR_APP_VERSION_PATCH:
-                regs->app_version_patch = APP_VERSION_PATCH;
-                register_values[i]      = (uint16_t)regs->app_version_patch;
-                break;
-            case JERRY_DEVICE_IR_APP_BUILD_NUMBER:
-            case JERRY_DEVICE_IR_APP_BUILD_NUMBER + 1U:
-                u32_word_to_reg((uint32_t)regs->app_build_number,
-                                addr - JERRY_DEVICE_IR_APP_BUILD_NUMBER,
-                                &register_values[i]);
-                break;
-            default:
-                return MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+            ex = MODBUS_EXCEPTION_ILLEGAL_DATA_ADDRESS;
+        }
+        else
+        {
+            ex = snapshot_ir_volatiles(ctx, start_address, end_address);
+
+            for (uint16_t i = 0U;
+                 (i < quantity) && (ex == MODBUS_EXCEPTION_NONE); i++)
+            {
+                uint16_t addr = (uint16_t)(start_address + i);
+                ex            = read_single_ir(ctx, addr, &register_values[i]);
+            }
         }
     }
 
-    return MODBUS_EXCEPTION_NONE;
+    return ex;
 }

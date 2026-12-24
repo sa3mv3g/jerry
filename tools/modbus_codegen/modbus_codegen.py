@@ -373,10 +373,12 @@ class ModbusCodeGenerator:
         output_dir: Path,
         doc_output_dir: Path | None = None,
     ) -> list[Path]:
-        """Generate C code files from configuration.
+        """Generate C header and documentation files from configuration.
 
-        Generates only register header and source files. Callback implementations
-        are maintained manually in the application source directory.
+        Generates only the register address macro header file (header-only;
+        runtime backing storage is owned by the Central Data Pool). Callback
+        implementations are maintained manually in the application source
+        directory.
 
         Args:
             config: Configuration dictionary.
@@ -393,21 +395,13 @@ class ModbusCodeGenerator:
 
         generated_files = []
 
-        # Generate header file
+        # Generate header file (macros & enums only; no RAM storage)
         header_template = self.env.get_template("modbus_registers.h.j2")
         header_content = header_template.render(config=config)
         header_path = output_dir / f"{device_name}_registers.h"
         header_path.write_text(header_content, encoding="utf-8")
         generated_files.append(header_path)
         logger.info("Generated: %s", header_path)
-
-        # Generate source file
-        source_template = self.env.get_template("modbus_registers.c.j2")
-        source_content = source_template.render(config=config)
-        source_path = output_dir / f"{device_name}_registers.c"
-        source_path.write_text(source_content, encoding="utf-8")
-        generated_files.append(source_path)
-        logger.info("Generated: %s", source_path)
 
         # Generate human-readable documentation
         if doc_output_dir is None:

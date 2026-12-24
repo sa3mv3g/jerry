@@ -318,3 +318,89 @@ class TestStatisticsCalculation:
         # Check that size was added
         assert processed["registers"]["holding_registers"][0]["size"] == 1
         assert processed["registers"]["input_registers"][0]["size"] == 1
+
+
+class TestHeaderOnlyGeneration:
+    """Tests verifying header-only macro generation with zero RAM storage."""
+
+    @pytest.fixture
+    def generator(self):
+        """Create a ModbusCodeGenerator instance."""
+        template_dir = (
+            Path(__file__).parent.parent.parent
+            / "tools"
+            / "modbus_codegen"
+            / "templates"
+        )
+        return ModbusCodeGenerator(template_dir=template_dir)
+
+    def test_generates_header_only_without_storage(self, generator, tmp_path):
+        """Verify generate() emits macros header and doc, no .c or RAM structs."""
+        config = {
+            "device": {"name": "jerry_device", "slave_id": 1},
+            "registers": {
+                "coils": [{"name": "digital_output_0", "address": 0}],
+                "discrete_inputs": [{"name": "digital_input_0", "address": 0}],
+                "holding_registers": [
+                    {
+                        "name": "pwm_0_amplitude",
+                        "address": 0,
+                        "data_type": "uint16",
+                    },
+                    {
+                        "name": "adc_0_scale_factor",
+                        "address": 104,
+                        "data_type": "float32",
+                        "size": 2,
+                        "persistent": True,
+                    },
+                ],
+                "input_registers": [
+                    {
+                        "name": "adc_0_value",
+                        "address": 0,
+                        "data_type": "uint16",
+                    },
+                    {
+                        "name": "app_build_number",
+                        "address": 103,
+                        "data_type": "uint32",
+                        "size": 2,
+                    },
+                ],
+            },
+        }
+
+        out_dir = tmp_path / "gen"
+        doc_dir = tmp_path / "doc"
+        generated = generator.generate(config, out_dir, doc_dir)
+
+        header_path = out_dir / "jerry_device_registers.h"
+        source_path = out_dir / "jerry_device_registers.c"
+        doc_path = doc_dir / "jerry_device_register_map.txt"
+
+        assert header_path.exists()
+        assert doc_path.exists()
+        assert not source_path.exists()
+        assert generated == [header_path, doc_path]
+
+        header = header_path.read_text(encoding="utf-8")
+        assert "#define JERRY_DEVICE_COIL_DIGITAL_OUTPUT_0" in header
+        assert "#define JERRY_DEVICE_DI_DIGITAL_INPUT_0" in header
+        assert "#define JERRY_DEVICE_HR_PWM_0_AMPLITUDE" in header
+        assert "#define JERRY_DEVICE_HR_ADC_0_SCALE_FACTOR_SIZE" in header
+        assert "#define JERRY_DEVICE_IR_APP_BUILD_NUMBER_SIZE" in header
+        assert "#define JERRY_DEVICE_IR_MAX_ADDR" in header
+
+        for forbidden in (
+            "jerry_device_coils_t",
+            "jerry_device_discrete_inputs_t",
+            "jerry_device_holding_registers_t",
+            "jerry_device_input_registers_t",
+            "jerry_nvm_t",
+            "MODBUS_NVM_",
+            "jerry_device_registers_init",
+            "jerry_device_get_holding_registers",
+        ):
+            assert forbidden not in header
+

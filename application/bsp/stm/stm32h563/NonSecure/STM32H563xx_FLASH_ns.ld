@@ -170,6 +170,7 @@ SECTIONS
     __bss_start__ = _sbss;
     *(.bss)
     *(.bss*)
+    *(.data_pool_hw_ecc)
     *(COMMON)
 
     . = ALIGN(4);

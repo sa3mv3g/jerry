@@ -176,6 +176,13 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/modbus)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/adc_filter)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/dependencies/data_pool)
 
+# STM32H563 Non-Secure SRAM3 (256 KB) and internal Flash both provide HW ECC
+target_compile_definitions(data_pool
+    PUBLIC
+        DATA_POOL_TARGET_HAS_HW_ECC_RAM=1
+        DATA_POOL_NVM_HAS_HW_ECC=1
+)
+
 # Propagate includes to BSP which uses log macros
 target_include_directories(stm32h563_bsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
 target_include_directories(jerry_secure_app PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/inc")
@@ -268,7 +275,7 @@ target_link_libraries(jerry_app
 # ==========================================================================
 # This custom target ALWAYS runs on every cmake --build call, regenerating
 # app_version.h with a fresh Unix timestamp as the build number.
-# jerry_device_registers.c includes app_version.h and will recompile when
+# modbus_device_callbacks.c includes app_version.h and will recompile when
 # the timestamp changes, ensuring the version info is always up-to-date.
 add_custom_target(generate_app_version ALL
     COMMAND ${UV_RUN_CMD} python "${CMAKE_SOURCE_DIR}/tools/gen_version.py"

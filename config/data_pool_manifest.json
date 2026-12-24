@@ -1,11 +1,364 @@
 {
   "items": [
     {
+      "name": "DigitalOutput0",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 0 control"
+    },
+    {
+      "name": "DigitalOutput1",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 1 control"
+    },
+    {
+      "name": "DigitalOutput2",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 2 control"
+    },
+    {
+      "name": "DigitalOutput3",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 3 control"
+    },
+    {
+      "name": "DigitalOutput4",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 4 control"
+    },
+    {
+      "name": "DigitalOutput5",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 5 control"
+    },
+    {
+      "name": "DigitalOutput6",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 6 control"
+    },
+    {
+      "name": "DigitalOutput7",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 7 control"
+    },
+    {
+      "name": "DigitalOutput8",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 8 control"
+    },
+    {
+      "name": "DigitalOutput9",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 9 control"
+    },
+    {
+      "name": "DigitalOutput10",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 10 control"
+    },
+    {
+      "name": "DigitalOutput11",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 11 control"
+    },
+    {
+      "name": "DigitalOutput12",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 12 control"
+    },
+    {
+      "name": "DigitalOutput13",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 13 control"
+    },
+    {
+      "name": "DigitalOutput14",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 14 control"
+    },
+    {
+      "name": "DigitalOutput15",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital output 15 control"
+    },
+    {
+      "name": "DigitalInput0",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital input 0 status"
+    },
+    {
+      "name": "DigitalInput1",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital input 1 status"
+    },
+    {
+      "name": "DigitalInput2",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital input 2 status"
+    },
+    {
+      "name": "DigitalInput3",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital input 3 status"
+    },
+    {
+      "name": "DigitalInput4",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital input 4 status"
+    },
+    {
+      "name": "DigitalInput5",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital input 5 status"
+    },
+    {
+      "name": "DigitalInput6",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital input 6 status"
+    },
+    {
+      "name": "DigitalInput7",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Digital input 7 status"
+    },
+    {
+      "name": "Pwm0Enable",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "PWM channel 0 enable"
+    },
+    {
+      "name": "Pwm1Enable",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "PWM channel 1 enable"
+    },
+    {
+      "name": "Pwm2Enable",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "PWM channel 2 enable"
+    },
+    {
+      "name": "Pwm3Enable",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "PWM channel 3 enable"
+    },
+    {
+      "name": "RtcCommit",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "RTC commit control"
+    },
+    {
+      "name": "SntpCommit",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "SNTP commit control"
+    },
+    {
+      "name": "ExtCircuitEn",
+      "type": "bool",
+      "default": false,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "External circuit enable"
+    },
+    {
+      "name": "Pwm0Amplitude",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 10000,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "AC DAC channel 0 amplitude"
+    },
+    {
+      "name": "Pwm0Phase",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 65535,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "AC DAC channel 0 phase offset"
+    },
+    {
+      "name": "Pwm1Amplitude",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 10000,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "AC DAC channel 1 amplitude"
+    },
+    {
+      "name": "Pwm1Phase",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 65535,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "AC DAC channel 1 phase offset"
+    },
+    {
+      "name": "Pwm2Amplitude",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 10000,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "AC DAC channel 2 amplitude"
+    },
+    {
+      "name": "Pwm2Phase",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 65535,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "AC DAC channel 2 phase offset"
+    },
+    {
+      "name": "Pwm3Amplitude",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 10000,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "AC DAC channel 3 amplitude"
+    },
+    {
+      "name": "Pwm3Phase",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 65535,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "AC DAC channel 3 phase offset"
+    },
+    {
       "name": "Adc0Raw",
       "type": "uint16",
       "default": 0,
       "protection": "NONE",
-      "persistent": false
+      "persistent": false,
+      "description": "ADC channel 0 raw value"
+    },
+    {
+      "name": "Adc1Raw",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "ADC channel 1 raw value"
+    },
+    {
+      "name": "Adc2Raw",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "ADC channel 2 raw value"
+    },
+    {
+      "name": "Adc3Raw",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "ADC channel 3 raw value"
     },
     {
       "name": "Adc0ScalingFactor",
@@ -15,7 +368,286 @@
       "max": 100.0,
       "protection": "HW_ECC",
       "persistent": true,
-      "nvm_key": 104
+      "nvm_key": 2,
+      "description": "ADC channel 0 scale factor"
+    },
+    {
+      "name": "Adc0OffsetTerm",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 6,
+      "description": "ADC channel 0 offset term"
+    },
+    {
+      "name": "Adc0DeadZone",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 10,
+      "description": "ADC channel 0 dead zone"
+    },
+    {
+      "name": "Adc1ScalingFactor",
+      "type": "float32",
+      "default": 1.0,
+      "min": 0.01,
+      "max": 100.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 14,
+      "description": "ADC channel 1 scale factor"
+    },
+    {
+      "name": "Adc1OffsetTerm",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 18,
+      "description": "ADC channel 1 offset term"
+    },
+    {
+      "name": "Adc1DeadZone",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 22,
+      "description": "ADC channel 1 dead zone"
+    },
+    {
+      "name": "Adc2ScalingFactor",
+      "type": "float32",
+      "default": 1.0,
+      "min": 0.01,
+      "max": 100.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 26,
+      "description": "ADC channel 2 scale factor"
+    },
+    {
+      "name": "Adc2OffsetTerm",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 30,
+      "description": "ADC channel 2 offset term"
+    },
+    {
+      "name": "Adc2DeadZone",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 34,
+      "description": "ADC channel 2 dead zone"
+    },
+    {
+      "name": "Adc3ScalingFactor",
+      "type": "float32",
+      "default": 1.0,
+      "min": 0.01,
+      "max": 100.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 38,
+      "description": "ADC channel 3 scale factor"
+    },
+    {
+      "name": "Adc3OffsetTerm",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 42,
+      "description": "ADC channel 3 offset term"
+    },
+    {
+      "name": "Adc3DeadZone",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 46,
+      "description": "ADC channel 3 dead zone"
+    },
+    {
+      "name": "Key1",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Key 1 unlock register"
+    },
+    {
+      "name": "Key2",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Key 2 unlock register"
+    },
+    {
+      "name": "SystemTickLow",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "System tick low word"
+    },
+    {
+      "name": "SystemTickHigh",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "System tick high word"
+    },
+    {
+      "name": "RtcYear",
+      "type": "uint16",
+      "default": 2026,
+      "min": 2000,
+      "max": 2099,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "RTC year"
+    },
+    {
+      "name": "RtcMonth",
+      "type": "uint16",
+      "default": 1,
+      "min": 1,
+      "max": 12,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "RTC month"
+    },
+    {
+      "name": "RtcDay",
+      "type": "uint16",
+      "default": 1,
+      "min": 1,
+      "max": 31,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "RTC day"
+    },
+    {
+      "name": "RtcHour",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 23,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "RTC hour"
+    },
+    {
+      "name": "RtcMinute",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 59,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "RTC minute"
+    },
+    {
+      "name": "RtcSecond",
+      "type": "uint16",
+      "default": 0,
+      "min": 0,
+      "max": 59,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "RTC second"
+    },
+    {
+      "name": "AppVersionMajor",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "App version major"
+    },
+    {
+      "name": "AppVersionMinor",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "App version minor"
+    },
+    {
+      "name": "AppVersionPatch",
+      "type": "uint16",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "App version patch"
+    },
+    {
+      "name": "AppBuildNumber",
+      "type": "uint32",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "App build number"
+    },
+    {
+      "name": "SntpServerIp",
+      "type": "uint32",
+      "default": 3232235620,
+      "protection": "HW_ECC",
+      "persistent": true,
+      "nvm_key": 50,
+      "description": "SNTP server IPv4 address"
+    },
+    {
+      "name": "LastOperationInfo",
+      "type": "uint32",
+      "default": 0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "Last operation info"
+    },
+    {
+      "name": "Adc0CalibratedValue",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "ADC channel 0 calibrated value"
+    },
+    {
+      "name": "Adc1CalibratedValue",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "ADC channel 1 calibrated value"
+    },
+    {
+      "name": "Adc2CalibratedValue",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "ADC channel 2 calibrated value"
+    },
+    {
+      "name": "Adc3CalibratedValue",
+      "type": "float32",
+      "default": 0.0,
+      "protection": "NONE",
+      "persistent": false,
+      "description": "ADC channel 3 calibrated value"
     }
   ]
 }
