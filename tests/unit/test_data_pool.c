@@ -301,6 +301,8 @@ void test_dp_usage_reset_to_default(void)
  */
 void test_dp_usage_sw_ecc_single_bit_ram_autoscrub(void)
 {
+#if (DATA_POOL_TARGET_HAS_HW_ECC_RAM == 0)
+    /* SW-ECC-only test: skipped in the HW ECC build variant */
     DataPool_CtxType             ctx;
     const DataPool_ConfigType   *cfg = DataPool_GetDefaultConfig();
     const DataPool_ItemDescType *desc =
@@ -340,6 +342,10 @@ void test_dp_usage_sw_ecc_single_bit_ram_autoscrub(void)
                           DataPool_Get_Adc0ScalingFactor(&ctx, &scale));
     TEST_ASSERT_FLOAT_WITHIN(1e-5F, 42.25F, scale);
     TEST_ASSERT_EQUAL_UINT32(1U, MockDataPool_GetFaultCount());
+#else
+    TEST_IGNORE_MESSAGE(
+        "Skipped: SW ECC autoscrub N/A in HW ECC build");
+#endif
 }
 
 /**
@@ -349,6 +355,7 @@ void test_dp_usage_sw_ecc_single_bit_ram_autoscrub(void)
  */
 void test_dp_usage_sw_ecc_double_bit_fail_closed_and_recovery(void)
 {
+#if (DATA_POOL_TARGET_HAS_HW_ECC_RAM == 0)
     DataPool_CtxType             ctx;
     const DataPool_ConfigType   *cfg = DataPool_GetDefaultConfig();
     const DataPool_ItemDescType *desc =
@@ -422,6 +429,10 @@ void test_dp_usage_sw_ecc_double_bit_fail_closed_and_recovery(void)
     TEST_ASSERT_EQUAL_INT(DATA_POOL_OK,
                           DataPool_Get_Adc0ScalingFactor(&ctx, &scale));
     TEST_ASSERT_FLOAT_WITHIN(1e-6F, 1.0F, scale);
+#else
+    TEST_IGNORE_MESSAGE(
+        "Skipped: SW ECC fail-closed N/A in HW ECC build");
+#endif
 }
 
 /**
@@ -492,6 +503,7 @@ void test_dp_usage_nvm_single_bit_boot_and_scrub(void)
  */
 void test_dp_usage_save_corrects_single_bit_ram_error(void)
 {
+#if (DATA_POOL_TARGET_HAS_HW_ECC_RAM == 0)
     DataPool_CtxType             ctx;
     const DataPool_ConfigType   *cfg = DataPool_GetDefaultConfig();
     const DataPool_ItemDescType *desc =
@@ -514,6 +526,10 @@ void test_dp_usage_save_corrects_single_bit_ram_error(void)
     TEST_ASSERT_EQUAL_INT(DATA_POOL_OK,
                           DataPool_Get_Adc0ScalingFactor(&ctx, &scale));
     TEST_ASSERT_FLOAT_WITHIN(1e-5F, 8.75F, scale);
+#else
+    TEST_IGNORE_MESSAGE(
+        "Skipped: SW ECC save-correct N/A in HW ECC build");
+#endif
 }
 
 /**
@@ -917,6 +933,30 @@ void test_dp_usage_all_data_types_and_bounds(void)
             DataPool_Read(&ctx, (DataPool_IdType)1, b_buf, sizeof(b_buf)));
         TEST_ASSERT_EQUAL_UINT8_ARRAY(blob, b_buf, sizeof(blob));
     }
+}
+
+/**
+ * @brief In a HW ECC build (DATA_POOL_TARGET_HAS_HW_ECC_RAM=1), the manifest
+ *        item Adc0ScalingFactor must be classified DATA_POOL_PROT_HW_ECC and
+ *        placed in the .data_pool_hw_ecc section, matching the on-target
+ *        configuration. Guarded so the default (SW ECC) build skips it.
+ */
+void test_dp_hw_ecc_protection_class_when_target_has_hw_ecc(void)
+{
+#if (DATA_POOL_TARGET_HAS_HW_ECC_RAM != 0)
+    const DataPool_ConfigType   *cfg = DataPool_GetDefaultConfig();
+    const DataPool_ItemDescType *desc =
+        &cfg->descriptors[DATA_POOL_ID_ADC0SCALINGFACTOR];
+
+    TEST_ASSERT_NOT_NULL(cfg);
+    TEST_ASSERT_EQUAL_INT(DATA_POOL_PROT_HW_ECC, desc->protection_class);
+    /* HW ECC items store the raw payload (no SW ECC parity overhead) */
+    TEST_ASSERT_EQUAL_UINT(desc->size_bytes, desc->ram_size_bytes);
+    TEST_ASSERT_TRUE(desc->persistent);
+#else
+    TEST_IGNORE_MESSAGE(
+        "Skipped: DATA_POOL_TARGET_HAS_HW_ECC_RAM=0 in this build");
+#endif
 }
 
 /* ========================================================================== */

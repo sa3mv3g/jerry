@@ -69,9 +69,7 @@ PWM_PHASE_REGS = [
     HR_PWM_2_PHASE,
     HR_PWM_3_PHASE,
 ]
-ADC_CAL_GROUPS = [
-    (ch, REG_MAP.hr(f"adc_{ch}_scale_factor")) for ch in range(4)
-]
+ADC_CAL_GROUPS = [(ch, REG_MAP.hr(f"adc_{ch}_scale_factor")) for ch in range(4)]
 ADC_CHANNEL_COUNT = 4
 FLOAT_TOL = 1e-5
 RTC_YEAR_MIN = 2000
@@ -84,6 +82,14 @@ RTC_COMMIT_MAX_DRIFT_SEC = 5
 VERSION_REG_COUNT = 5
 EPOCH_MIN_2020 = 1_577_836_800
 EPOCH_MAX_2100 = 4_102_444_800
+
+# Modbus exception codes returned by the firmware
+# (application/src/modbus_device_callbacks.c):
+#   0x02 ILLEGAL_DATA_ADDRESS - gap/unknown HR address (default cases)
+#   0x03 ILLEGAL_DATA_VALUE   - out-of-range value (PWM amp > 10000, phase
+#                               not in 0..360/0xFFFF, RTC/scale bounds)
+EXC_ILLEGAL_DATA_ADDRESS = 0x02
+EXC_ILLEGAL_DATA_VALUE = 0x03
 
 
 @pytest.mark.hardware
@@ -138,11 +144,14 @@ class TestReadAllHoldingRegisters:
     def test_read_gap_or_invalid_address_rejected(
         self, modbus_client, unit_id, addr, count
     ):
-        """Reading gap or out-of-range holding registers returns an error."""
+        """Gap/out-of-range HR reads return ILLEGAL_DATA_ADDRESS (0x02)."""
         result = modbus_client.read_holding_registers(
             address=addr, count=count, device_id=unit_id
         )
         assert result.isError()
+        assert result.exception_code == EXC_ILLEGAL_DATA_ADDRESS, (
+            f"Expected exception 0x02 reading HR {addr}x{count}, got {result}"
+        )
 
 
 @pytest.mark.hardware
@@ -150,9 +159,7 @@ class TestPwmHoldingRegisters:
     """Tests for PWM channels 0..3 amplitude and phase (HR 0..7)."""
 
     @pytest.mark.parametrize("ch,addr", enumerate(PWM_AMP_REGS))
-    def test_pwm_amplitude_valid_values(
-        self, modbus_client, unit_id, ch, addr
-    ):
+    def test_pwm_amplitude_valid_values(self, modbus_client, unit_id, ch, addr):
         """Each PWM amplitude accepts 0..10000 and reads back accurately."""
         try:
             for val in (0, 2500, 5000, 10000):
@@ -166,20 +173,24 @@ class TestPwmHoldingRegisters:
                 assert not rb.isError()
                 assert rb.registers[0] == val
         finally:
-            modbus_client.write_register(
+            restore = modbus_client.write_register(
                 address=addr, value=0, device_id=unit_id
             )
+            assert not restore.isError(), f"Restore PWM{ch} amp=0: {restore}"
 
     @pytest.mark.parametrize("ch,addr", enumerate(PWM_AMP_REGS))
     @pytest.mark.parametrize("bad_val", [10001, 65535])
     def test_pwm_amplitude_out_of_range_rejected(
         self, modbus_client, unit_id, ch, addr, bad_val
     ):
-        """PWM amplitude > 10000 returns Illegal Data Value."""
+        """PWM amplitude > 10000 returns ILLEGAL_DATA_VALUE (0x03)."""
         res = modbus_client.write_register(
             address=addr, value=bad_val, device_id=unit_id
         )
         assert res.isError(), f"PWM{ch} accepted invalid amp {bad_val}"
+        assert res.exception_code == EXC_ILLEGAL_DATA_VALUE, (
+            f"Expected exception 0x03 for PWM{ch} amp={bad_val}, got {res}"
+        )
 
     @pytest.mark.parametrize("ch,addr", enumerate(PWM_PHASE_REGS))
     def test_pwm_phase_valid_values(self, modbus_client, unit_id, ch, addr):
@@ -196,20 +207,24 @@ class TestPwmHoldingRegisters:
                 assert not rb.isError()
                 assert rb.registers[0] == val
         finally:
-            modbus_client.write_register(
+            restore = modbus_client.write_register(
                 address=addr, value=0, device_id=unit_id
             )
+            assert not restore.isError(), f"Restore PWM{ch} phase=0: {restore}"
 
     @pytest.mark.parametrize("ch,addr", enumerate(PWM_PHASE_REGS))
     @pytest.mark.parametrize("bad_val", [361, 1000, 65534])
     def test_pwm_phase_out_of_range_rejected(
         self, modbus_client, unit_id, ch, addr, bad_val
     ):
-        """PWM phase in 361..65534 returns Illegal Data Value."""
+        """PWM phase in 361..65534 returns ILLEGAL_DATA_VALUE (0x03)."""
         res = modbus_client.write_register(
             address=addr, value=bad_val, device_id=unit_id
         )
         assert res.isError(), f"PWM{ch} accepted invalid phase {bad_val}"
+        assert res.exception_code == EXC_ILLEGAL_DATA_VALUE, (
+            f"Expected exception 0x03 for PWM{ch} phase={bad_val}, got {res}"
+        )
 
     def test_pwm_all_channels_bulk_write_read(self, modbus_client, unit_id):
         """FC16 writes all 8 PWM registers (HR 0..7) and FC03 verifies them."""
@@ -225,9 +240,10 @@ class TestPwmHoldingRegisters:
             assert not rb.isError()
             assert rb.registers == values
         finally:
-            modbus_client.write_registers(
+            restore = modbus_client.write_registers(
                 address=HR_PWM_0_AMPLITUDE, values=[0] * 8, device_id=unit_id
             )
+            assert not restore.isError(), f"Bulk PWM restore failed: {restore}"
 
 
 @pytest.mark.hardware
@@ -243,11 +259,14 @@ class TestAdcHoldingRegisters:
         assert len(res.registers) == ADC_CHANNEL_COUNT
 
     def test_write_adc_raw_mirror_rejected(self, modbus_client, unit_id):
-        """ADC raw mirror registers (HR 100..103) reject writes."""
+        """ADC raw mirror writes (HR 100..103) return 0x02 (read-only)."""
         res = modbus_client.write_register(
             address=HR_ADC_0_VALUE, value=123, device_id=unit_id
         )
         assert res.isError()
+        assert res.exception_code == EXC_ILLEGAL_DATA_ADDRESS, (
+            f"Expected exception 0x02 writing ADC raw mirror, got {res}"
+        )
 
     @pytest.mark.parametrize(
         "ch,scale_addr",
@@ -291,25 +310,27 @@ class TestAdcHoldingRegisters:
             assert abs(got_offset - test_offset) < FLOAT_TOL
             assert abs(got_dead - test_dead) < FLOAT_TOL
         finally:
-            modbus_client.write_registers(
+            restore = modbus_client.write_registers(
                 address=scale_addr, values=orig_regs, device_id=unit_id
             )
+            assert not restore.isError(), f"ADC{ch} cal restore failed: {restore}"
 
     @pytest.mark.parametrize(
         "bad_scale",
         [0.0, -1.0, 100.1, float("nan"), float("inf")],
         ids=["zero", "negative", "above_max", "nan", "inf"],
     )
-    def test_adc_scale_factor_bounds_enforced(
-        self, modbus_client, unit_id, bad_scale
-    ):
-        """Data Pool rejects out-of-range/NaN/Inf scale factors."""
+    def test_adc_scale_factor_bounds_enforced(self, modbus_client, unit_id, bad_scale):
+        """Data Pool rejects out-of-range/NaN/Inf scale factors (0x03)."""
         scale_addr = REG_MAP.hr("adc_0_scale_factor")
         regs = pack_float32_to_registers(bad_scale)
         res = modbus_client.write_registers(
             address=scale_addr, values=regs, device_id=unit_id
         )
         assert res.isError(), f"Expected rejection for scale={bad_scale}"
+        assert res.exception_code == EXC_ILLEGAL_DATA_VALUE, (
+            f"Expected exception 0x03 for scale={bad_scale}, got {res}"
+        )
 
 
 @pytest.mark.hardware
@@ -324,19 +345,27 @@ class TestSystemTickAndRtcRegisters:
         assert not r1.isError()
         tick1 = (r1.registers[1] << 16) | r1.registers[0]
 
-        time.sleep(0.05)
+        # Poll for up to 1 s until the tick advances (the tick only moves
+        # when the firmware samples it, so a fixed sleep is racy).
+        tick2 = tick1
+        deadline = time.monotonic() + 1.0
+        while tick2 <= tick1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+            r2 = modbus_client.read_holding_registers(
+                address=HR_SYSTEM_TICK_LOW, count=2, device_id=unit_id
+            )
+            assert not r2.isError()
+            tick2 = (r2.registers[1] << 16) | r2.registers[0]
+        assert tick2 > tick1, f"System tick did not advance within 1s (tick1={tick1})"
 
-        r2 = modbus_client.read_holding_registers(
-            address=HR_SYSTEM_TICK_LOW, count=2, device_id=unit_id
-        )
-        assert not r2.isError()
-        tick2 = (r2.registers[1] << 16) | r2.registers[0]
-        assert tick2 > tick1
-
+        # HR 200..201 are read-only mirrors: writes hit the default case.
         w_res = modbus_client.write_register(
             address=HR_SYSTEM_TICK_LOW, value=0, device_id=unit_id
         )
         assert w_res.isError()
+        assert w_res.exception_code == EXC_ILLEGAL_DATA_ADDRESS, (
+            f"Expected exception 0x02 writing system tick, got {w_res}"
+        )
 
     def test_rtc_read_and_commit_roundtrip(self, modbus_client, unit_id):
         """RTC registers (HR 210..215) read valid fields and commit via coil."""
@@ -370,12 +399,14 @@ class TestSystemTickAndRtcRegisters:
             assert rb.registers[0:5] == target[0:5]
             assert 0 <= rb.registers[5] <= RTC_COMMIT_MAX_DRIFT_SEC
         finally:
-            modbus_client.write_registers(
+            restore = modbus_client.write_registers(
                 address=HR_RTC_YEAR, values=orig_regs, device_id=unit_id
             )
-            modbus_client.write_coil(
+            assert not restore.isError(), f"RTC restore failed: {restore}"
+            commit = modbus_client.write_coil(
                 address=COIL_RTC_COMMIT, value=True, device_id=unit_id
             )
+            assert not commit.isError(), f"RTC commit restore: {commit}"
 
     @pytest.mark.parametrize(
         "addr,bad_val",
@@ -391,14 +422,15 @@ class TestSystemTickAndRtcRegisters:
             (HR_RTC_SECOND, 60),
         ],
     )
-    def test_rtc_out_of_range_rejected(
-        self, modbus_client, unit_id, addr, bad_val
-    ):
-        """Out-of-range RTC register writes return Illegal Data Value."""
+    def test_rtc_out_of_range_rejected(self, modbus_client, unit_id, addr, bad_val):
+        """Out-of-range RTC writes return ILLEGAL_DATA_VALUE (0x03)."""
         res = modbus_client.write_register(
             address=addr, value=bad_val, device_id=unit_id
         )
         assert res.isError()
+        assert res.exception_code == EXC_ILLEGAL_DATA_VALUE, (
+            f"Expected exception 0x03 for RTC @{addr}={bad_val}, got {res}"
+        )
 
 
 @pytest.mark.hardware
@@ -422,7 +454,15 @@ class TestVersionSntpAndDiagRegisters:
         [HR_APP_VERSION_MAJOR, HR_APP_VERSION_MINOR, HR_APP_VERSION_PATCH],
     )
     def test_write_version_silently_ignored(self, modbus_client, unit_id, addr):
-        """Writing version registers succeeds without modifying their value."""
+        """Writing version registers succeeds without modifying their value.
+
+        Note: jerry_registers.json marks HR 300..302 as read_only, but the
+        firmware deliberately and silently ignores writes to them (returns
+        MODBUS_EXCEPTION_NONE, see the explicit cases in
+        modbus_cb_write_single_register) so bulk-write masters spanning these
+        addresses do not fail. This spec mismatch is documented here; the
+        test pins the actual firmware behavior.
+        """
         before = modbus_client.read_holding_registers(
             address=addr, count=1, device_id=unit_id
         )
@@ -485,9 +525,10 @@ class TestVersionSntpAndDiagRegisters:
             assert not rb.isError()
             assert unpack_registers_to_uint32(rb.registers) == test_ip
         finally:
-            modbus_client.write_registers(
+            restore = modbus_client.write_registers(
                 address=HR_SNTP_SERVER_IP, values=orig_regs, device_id=unit_id
             )
+            assert not restore.isError(), f"SNTP IP restore failed: {restore}"
 
     def test_last_operation_info_roundtrip(self, modbus_client, unit_id):
         """Last operation info (307..308) round-trips asymmetric uint32."""
@@ -507,10 +548,18 @@ class TestVersionSntpAndDiagRegisters:
         assert unpack_registers_to_uint32(rb.registers) == test_val
 
     def test_write_invalid_addresses_rejected(self, modbus_client, unit_id):
-        """FC06 and FC16 to invalid addresses return a Modbus exception."""
-        assert modbus_client.write_register(
+        """FC06/FC16 to invalid addresses return ILLEGAL_DATA_ADDRESS (0x02)."""
+        res_fc06 = modbus_client.write_register(
             address=65535, value=100, device_id=unit_id
-        ).isError()
-        assert modbus_client.write_registers(
+        )
+        assert res_fc06.isError()
+        assert res_fc06.exception_code == EXC_ILLEGAL_DATA_ADDRESS, (
+            f"Expected exception 0x02 for FC06 @65535, got {res_fc06}"
+        )
+        res_fc16 = modbus_client.write_registers(
             address=65530, values=[1, 2, 3], device_id=unit_id
-        ).isError()
+        )
+        assert res_fc16.isError()
+        assert res_fc16.exception_code == EXC_ILLEGAL_DATA_ADDRESS, (
+            f"Expected exception 0x02 for FC16 @65530, got {res_fc16}"
+        )

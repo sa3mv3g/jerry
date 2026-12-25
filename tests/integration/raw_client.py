@@ -8,8 +8,7 @@ fragmented, and pipelined Modbus TCP packets for robustness testing.
 
 import socket
 import struct
-import time
-from typing import Optional, Tuple
+from typing import Optional
 
 
 class RawModbusClient:
@@ -45,14 +44,42 @@ class RawModbusClient:
             self.sock = None
 
     def abandon(self):
-        """Silently drop the connection without sending FIN/RST.
-        Requires OS-level support (e.g. iptables) in reality, but for a simple
-        script we just discard the socket object to simulate the app dying.
-        Note: Python's GC might still close it, so we mock it by just re-initing.
-        """
-        self.sock = None
+        """Abandon the connection by sending RST, then closing.
 
-    def build_read_holding_registers(self, unit_id: int, address: int, count: int, tid: Optional[int] = None) -> bytes:
+        Sets SO_LINGER with linger=0 so the OS sends a TCP RST instead of a
+        graceful FIN — a true "app died / hostage" style disconnect.
+        """
+        if self.sock:
+            try:
+                self.sock.setsockopt(
+                    socket.SOL_SOCKET,
+                    socket.SO_LINGER,
+                    struct.pack("ii", 1, 0),
+                )
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+
+    def _recv_exact(self, n: int) -> Optional[bytes]:
+        """Read exactly n bytes from the socket, looping on partial reads.
+
+        Returns the full n-byte buffer, or None on timeout / connection close.
+        """
+        if not self.sock:
+            raise RuntimeError("Socket not connected")
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                # Peer closed the connection (0 bytes = EOF).
+                return None
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def build_read_holding_registers(
+        self, unit_id: int, address: int, count: int, tid: Optional[int] = None
+    ) -> bytes:
         """Craft a standard Read Holding Registers (FC 03) request."""
         if tid is None:
             tid = self._next_tid
@@ -61,7 +88,7 @@ class RawModbusClient:
         protocol_id = 0
         pdu = struct.pack(">BHH", 3, address, count)
         length = len(pdu) + 1  # +1 for unit_id
-        
+
         mbap = struct.pack(">HHHB", tid, protocol_id, length, unit_id)
         return mbap + pdu
 
@@ -71,7 +98,9 @@ class RawModbusClient:
             raise RuntimeError("Socket not connected")
         self.sock.sendall(data)
 
-    def recv_response(self, expected_tid: Optional[int] = None, timeout: Optional[float] = None) -> Optional[bytes]:
+    def recv_response(
+        self, expected_tid: Optional[int] = None, timeout: Optional[float] = None
+    ) -> Optional[bytes]:
         """Receive a Modbus TCP response and optionally validate the TID."""
         if not self.sock:
             raise RuntimeError("Socket not connected")
@@ -81,22 +110,24 @@ class RawModbusClient:
             self.sock.settimeout(timeout)
 
         try:
-            # Read MBAP header (7 bytes)
-            mbap_raw = self.sock.recv(7)
-            if len(mbap_raw) < 7:
+            # Read MBAP header (7 bytes) — loop until complete.
+            mbap_raw = self._recv_exact(7)
+            if mbap_raw is None:
                 return None
-            
+
             tid, pid, length, uid = struct.unpack(">HHHB", mbap_raw)
-            
-            # Read PDU
+
+            # Read PDU — loop until complete.
             pdu_len = length - 1
-            pdu_raw = self.sock.recv(pdu_len)
-            
+            pdu_raw = self._recv_exact(pdu_len)
+            if pdu_raw is None:
+                return None
+
             if expected_tid is not None and tid != expected_tid:
-                print(f"Warning: Expected TID {expected_tid}, got {tid}")
-                
+                raise ValueError(f"TID mismatch: expected {expected_tid}, got {tid}")
+
             return mbap_raw + pdu_raw
-            
+
         except socket.timeout:
             return None
         finally:

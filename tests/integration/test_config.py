@@ -18,13 +18,25 @@ RECONNECT_DELAY = 1.0
 
 REG_MAP = RegisterMap()
 
-# Coils (FC01 / FC05 / FC15)
+# Coils (FC01 / FC05 / FC15) — counts derived from the register map so they
+# stay in sync with config/jerry_registers.json automatically.
 COIL_DO_START = REG_MAP.coil("digital_output_0")
-COIL_DO_COUNT = 16
+COIL_DO_COUNT = len(
+    [
+        c
+        for c in REG_MAP.all_coils()
+        if c.get("group") == "digital_outputs"
+        and c["name"].startswith("digital_output")
+    ]
+)
 COIL_DI_START = REG_MAP.coil("digital_input_0")
-COIL_DI_COUNT = 8
+COIL_DI_COUNT = len(
+    [c for c in REG_MAP.all_coils() if c.get("group") == "digital_inputs"]
+)
 COIL_PWM_EN_START = REG_MAP.coil("pwm_0_enable")
-COIL_PWM_EN_COUNT = 4
+COIL_PWM_EN_COUNT = len(
+    [c for c in REG_MAP.all_coils() if c.get("group") == "pwm_control"]
+)
 COIL_RTC_COMMIT = REG_MAP.coil("rtc_commit")
 COIL_SNTP_COMMIT = REG_MAP.coil("sntp_commit")
 COIL_EXT_CIRCUIT_EN = REG_MAP.coil("ext_circuit_en")

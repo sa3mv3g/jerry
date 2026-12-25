@@ -38,6 +38,7 @@ extern void test_dp_usage_nvm_single_bit_boot_and_scrub(void);
 extern void test_dp_usage_save_corrects_single_bit_ram_error(void);
 extern void test_dp_usage_hw_ecc_ramcfg_isr_simulation(void);
 extern void test_dp_usage_all_data_types_and_bounds(void);
+extern void test_dp_hw_ecc_protection_class_when_target_has_hw_ecc(void);
 
 /* Data Pool Negative Tests */
 extern void test_dp_neg_uninitialized_context(void);
@@ -96,6 +97,7 @@ int main(void)
     RUN_TEST(test_dp_usage_save_corrects_single_bit_ram_error);
     RUN_TEST(test_dp_usage_hw_ecc_ramcfg_isr_simulation);
     RUN_TEST(test_dp_usage_all_data_types_and_bounds);
+    RUN_TEST(test_dp_hw_ecc_protection_class_when_target_has_hw_ecc);
 
     printf("\n=== Data Pool Negative Tests ===\n");
     RUN_TEST(test_dp_neg_uninitialized_context);

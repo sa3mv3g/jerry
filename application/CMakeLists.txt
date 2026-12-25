@@ -86,6 +86,12 @@ message(STATUS "[Version] Git hash: ${APP_GIT_HASH}")
 
 # Sources
 file(GLOB_RECURSE APP_SOURCES "src/*.c" "src/*.s")
+# Exclude generated sources from the glob: the modbus codegen is header-only
+# (see config/modbus_codegen.cmake) and src/generated/ must never be swept
+# in as compilable sources. The generated header is consumed via
+# target_include_directories (src/generated) plus the modbus_codegen target
+# dependency added by modbus_add_generated_sources().
+list(FILTER APP_SOURCES EXCLUDE REGEX "src/generated/")
 file(GLOB_RECURSE APP_HEADERS "inc/*.h")
 set(APP_HEADERS ${APP_HEADERS} bsp/bsp.h)
 set(APP_INCLUDE_DIRECTORIES "")

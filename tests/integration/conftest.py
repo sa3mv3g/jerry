@@ -15,9 +15,17 @@ Example:
 
 import pytest
 from pymodbus.client import ModbusTcpClient
-from pymodbus.exceptions import ConnectionException
+from pymodbus.exceptions import ConnectionException, ModbusException
 
 from test_config import MODBUS_HOST, MODBUS_PORT, MODBUS_UNIT_ID, TIMEOUT
+
+# Standalone scripts (not pytest modules): their test_* functions take
+# non-fixture parameters and would error at collection time.
+collect_ignore = [
+    "test_modbus_performance.py",
+    "test_modbus_tcp_manual.py",
+    "test_modbus_connection.py",
+]
 
 
 @pytest.fixture(scope="session")
@@ -49,7 +57,9 @@ def modbus_client(modbus_host, modbus_port):  # pylint: disable=redefined-outer-
         ModbusTcpClient: Connected Modbus client.
 
     Raises:
-        pytest.skip: If the connection cannot be established.
+        pytest.fail: If the connection cannot be established or the device
+            does not answer a Modbus FC03 probe. Use --no-hardware in CI to
+            skip hardware-marked tests instead of masking outages as skips.
     """
     client = ModbusTcpClient(
         host=modbus_host,
@@ -59,11 +69,24 @@ def modbus_client(modbus_host, modbus_port):  # pylint: disable=redefined-outer-
 
     try:
         if not client.connect():
-            pytest.skip(
+            pytest.fail(
                 f"Cannot connect to Modbus device at {modbus_host}:{modbus_port}"
             )
     except ConnectionException as exc:
-        pytest.skip(f"Connection failed: {exc}")
+        pytest.fail(f"Connection failed: {exc}")
+
+    # Probe one FC03 read to prove Modbus is alive, not just TCP.
+    try:
+        probe = client.read_holding_registers(
+            address=0, count=1, device_id=MODBUS_UNIT_ID
+        )
+        if probe.isError():
+            pytest.fail(
+                f"Modbus probe (FC03 HR0) failed at {modbus_host}:{modbus_port}: "
+                f"{probe}"
+            )
+    except ModbusException as exc:
+        pytest.fail(f"Modbus probe (FC03 HR0) raised: {exc}")
 
     yield client
 
@@ -147,9 +170,11 @@ def pytest_addoption(parser):
         "--idle-timeout-s",
         action="store",
         type=float,
-        default=60.0,
-        help="Device Modbus receive idle timeout in seconds (default: %(default)s)",
+        default=3.0,
+        help="Device Modbus receive idle timeout in seconds "
+        "(default: %(default)s, matches firmware MODBUS_RECV_TIMEOUT_MS 3000)",
     )
+
 
 @pytest.fixture(scope="session")
 def idle_timeout_s(request):
