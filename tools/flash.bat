@@ -11,7 +11,7 @@
 ::   - STM32CubeCLT or STM32CubeProgrammer installed
 ::     (STM32_Programmer_CLI must be on PATH or in a standard install location)
 ::   - Board connected via USB (ST-LINK)
-::   - Board option bytes already configured (TrustZone pre-configured)
+::   - Board option bytes configured during flashing (TrustZone, SRAM3_ECC=0x0, SRAM1_3_RST=0x0)
 ::
 :: Usage: Double-click this file in Windows Explorer.
 
@@ -36,7 +36,7 @@ echo.
 echo Starting flash process...
 echo.
 
-python flash_nucleo.py --skip-option-bytes --force
+python flash_nucleo.py --force
 
 if %ERRORLEVEL% neq 0 (
     echo.

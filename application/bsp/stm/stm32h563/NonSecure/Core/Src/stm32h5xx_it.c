@@ -65,6 +65,7 @@ extern DMA_HandleTypeDef handle_GPDMA1_Channel0;
 extern ETH_HandleTypeDef heth;
 extern I2C_HandleTypeDef hi2c4;
 extern IWDG_HandleTypeDef hiwdg;
+extern RAMCFG_HandleTypeDef hramcfg_SRAM3;
 extern DMA_NodeTypeDef Node_GPDMA1_Channel4;
 extern DMA_QListTypeDef List_GPDMA1_Channel4;
 extern DMA_HandleTypeDef handle_GPDMA1_Channel4;
@@ -127,6 +128,20 @@ void UsageFault_Handler(void)
 /* For the available peripheral interrupt handler names,                      */
 /* please refer to the startup file (startup_stm32h5xx.s).                    */
 /******************************************************************************/
+
+/**
+  * @brief This function handles RAMCFG global interrupt.
+  */
+void RAMCFG_IRQHandler(void)
+{
+  /* USER CODE BEGIN RAMCFG_IRQn 0 */
+
+  /* USER CODE END RAMCFG_IRQn 0 */
+  HAL_RAMCFG_IRQHandler(&hramcfg_SRAM3);
+  /* USER CODE BEGIN RAMCFG_IRQn 1 */
+
+  /* USER CODE END RAMCFG_IRQn 1 */
+}
 
 /**
   * @brief This function handles EXTI Line13 interrupt.

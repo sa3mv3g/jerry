@@ -14,11 +14,12 @@
 #include <string.h>
 
 #include "SEGGER_RTT.h"
+#include "app_data_pool.h"
 #include "app_log.h"
 #include "app_main.h"
 #include "app_tasks.h"
 #include "bsp.h"
-#include "jerry_device_registers.h"
+#include "data_pool.h"
 #include "network_sync.h"
 #include "nx_api.h"
 #include "rtc_manager.h"
@@ -310,9 +311,8 @@ static UINT Logging_QueuesInit(void)
 /* Creates and binds the UDP socket. Destination is read once at init. */
 static UINT Logging_UdpSendInit(void)
 {
-    const jerry_device_holding_registers_t *hrRegs;
-    uint32_t                                sntp_ip;
-    char                                    name[] = "Syslog UDP Socket";
+    uint32_t sntp_ip = 0U;
+    char     name[]  = "Syslog UDP Socket";
 
     UINT status = nx_udp_socket_create(
         &NetX_IpInstance, &s_syslog_socket, name, NX_IP_NORMAL,
@@ -323,8 +323,7 @@ static UINT Logging_UdpSendInit(void)
     }
     s_syslog_socket_created = true;
 
-    hrRegs  = jerry_device_get_holding_registers();
-    sntp_ip = hrRegs->sntp_server_ip;
+    (void)DataPool_Get_SntpServerIp(AppDataPool_GetCtx(), &sntp_ip);
 
     s_dest_ip = IP_ADDRESS((sntp_ip >> 24) & 0xFFU, (sntp_ip >> 16) & 0xFFU,
                            (sntp_ip >> 8) & 0xFFU, sntp_ip & 0xFFU);

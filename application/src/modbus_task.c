@@ -15,17 +15,18 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "app_data_pool.h"
 #include "app_log.h"
 #include "app_main.h"
 #include "app_tasks.h"
 #include "bsp.h"
-#include "jerry_device_registers.h"
+#include "data_pool.h"
 #include "lcd_manager.h"
+#include "modbus.h"
 #include "modbus_callbacks.h"
 #include "modbus_internal.h"
 #include "network_sync.h"
 #include "nx_api.h"
-#include "register_lock.h"
 #include "stm32h5xx_hal.h"
 #include "stm32h5xx_ll_cortex.h"
 #include "tx_api.h"
@@ -101,6 +102,10 @@ static uint8_t s_modbus_unit_id = MODBUS_UNIT_ID_BASE;
 
 static char s_modbus_unit_id_string[APP_MODBUSID_STR_MAX_SZ_BYTES];
 
+/** Static Modbus protocol context (no void* cast, MISRA Rule 11.5) */
+static modbus_context_t s_modbus_ctx;
+static bool             s_modbus_ctx_ready = false;
+
 /* ==========================================================================
  * Private Function Prototypes
  * ========================================================================== */
@@ -116,32 +121,6 @@ static modbus_error_t modbus_process_request(const uint8_t *request,
                                              uint8_t       *response,
                                              uint16_t      *response_len);
 
-static inline bsp_error_t modbus_eeprom_read(uint16_t addr, uint8_t *buf,
-                                             size_t len)
-{
-    eeprom_data_t data;
-    bsp_error_t   err = BSP_EEPROM_Read(addr, &data);
-    if (err == BSP_OK)
-    {
-        for (size_t i = 0U; i < len; i++)
-        {
-            buf[i] = data.u8[i];
-        }
-    }
-    return err;
-}
-
-static inline bsp_error_t modbus_eeprom_write(uint16_t addr, const uint8_t *buf,
-                                              size_t len)
-{
-    eeprom_data_t data;
-    for (size_t i = 0U; i < len; i++)
-    {
-        data.u8[i] = buf[i];
-    }
-    return BSP_EEPROM_Write(addr, &data);
-}
-
 /* ==========================================================================
  * Public Functions
  * ========================================================================== */
@@ -150,16 +129,14 @@ void AppTask_ModbusThread(ULONG pvParameters)
 {
     (void)pvParameters;
 
-    uint8_t                           dev_addr;
-    uint16_t                          initDigitalOutputCoilsValues;
-    jerry_device_holding_registers_t *hrRegs;
-    bool                              isTcpReady;
-    bsp_error_t                       err;
+    uint8_t         dev_addr;
+    uint16_t        initDigitalOutputCoilsValues;
+    bool            isTcpReady;
+    modbus_config_t modbus_cfg;
 
     LOG_INF("[Modbus] Task Started");
 
     /* Read device address from DEVADDR pins and set Modbus unit ID */
-    err              = BSP_ERROR;
     dev_addr         = BSP_GetDeviceAddress();
     s_modbus_unit_id = MODBUS_UNIT_ID_BASE + dev_addr;
 
@@ -170,134 +147,61 @@ void AppTask_ModbusThread(ULONG pvParameters)
     LOG_INF("[Modbus] Device address from DEVADDR pins: %u, Unit ID: %u",
             (unsigned int)dev_addr, (unsigned int)s_modbus_unit_id);
 
-    /* Initialize register data structures and the mutex guarding them */
-    jerry_device_registers_init();
-    RegisterLock_Init();
-    /* Read parameters from EEPROM */
-    hrRegs = jerry_device_get_holding_registers();
-    do
+    /* Initialize Modbus protocol context (reuses library scratch buffers) */
+    (void)memset(&modbus_cfg, 0, sizeof(modbus_cfg));
+    modbus_cfg.mode               = MODBUS_MODE_SLAVE;
+    modbus_cfg.protocol           = MODBUS_PROTOCOL_TCP;
+    modbus_cfg.unit_id            = s_modbus_unit_id;
+    modbus_cfg.transport.tcp.port = MODBUS_TCP_PORT;
+
+    if (modbus_init(&s_modbus_ctx, &modbus_cfg) == MODBUS_OK)
     {
-        err = modbus_eeprom_read(MODBUS_NVM_ADC_0_SCALE_FACTOR,
-                                 (uint8_t *)&hrRegs->adc_0_scale_factor,
-                                 sizeof(float));
-        if (err != BSP_OK)
-        {
-            LOG_INF(
-                "[Modbus] EEPROM uninitialized. Using "
-                "default calibration.");
-            (void)modbus_eeprom_write(
-                MODBUS_NVM_ADC_0_SCALE_FACTOR,
-                (const uint8_t *)&hrRegs->adc_0_scale_factor, sizeof(float));
-            (void)modbus_eeprom_write(
-                MODBUS_NVM_ADC_0_OFFSET_TERM,
-                (const uint8_t *)&hrRegs->adc_0_offset_term, sizeof(float));
-            (void)modbus_eeprom_write(MODBUS_NVM_ADC_0_DEAD_ZONE,
-                                      (const uint8_t *)&hrRegs->adc_0_dead_zone,
-                                      sizeof(float));
-
-            (void)modbus_eeprom_write(
-                MODBUS_NVM_ADC_1_SCALE_FACTOR,
-                (const uint8_t *)&hrRegs->adc_1_scale_factor, sizeof(float));
-            (void)modbus_eeprom_write(
-                MODBUS_NVM_ADC_1_OFFSET_TERM,
-                (const uint8_t *)&hrRegs->adc_1_offset_term, sizeof(float));
-            (void)modbus_eeprom_write(MODBUS_NVM_ADC_1_DEAD_ZONE,
-                                      (const uint8_t *)&hrRegs->adc_1_dead_zone,
-                                      sizeof(float));
-
-            (void)modbus_eeprom_write(
-                MODBUS_NVM_ADC_2_SCALE_FACTOR,
-                (const uint8_t *)&hrRegs->adc_2_scale_factor, sizeof(float));
-            (void)modbus_eeprom_write(
-                MODBUS_NVM_ADC_2_OFFSET_TERM,
-                (const uint8_t *)&hrRegs->adc_2_offset_term, sizeof(float));
-            (void)modbus_eeprom_write(MODBUS_NVM_ADC_2_DEAD_ZONE,
-                                      (const uint8_t *)&hrRegs->adc_2_dead_zone,
-                                      sizeof(float));
-
-            (void)modbus_eeprom_write(
-                MODBUS_NVM_ADC_3_SCALE_FACTOR,
-                (const uint8_t *)&hrRegs->adc_3_scale_factor, sizeof(float));
-            (void)modbus_eeprom_write(
-                MODBUS_NVM_ADC_3_OFFSET_TERM,
-                (const uint8_t *)&hrRegs->adc_3_offset_term, sizeof(float));
-            (void)modbus_eeprom_write(MODBUS_NVM_ADC_3_DEAD_ZONE,
-                                      (const uint8_t *)&hrRegs->adc_3_dead_zone,
-                                      sizeof(float));
-
-            /* Reset err to OK so we don't print the generic failure message
-             * below */
-            err = BSP_OK;
-            break;
-        }
-
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_0_OFFSET_TERM,
-                                 (uint8_t *)&hrRegs->adc_0_offset_term,
-                                 sizeof(float));
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_0_DEAD_ZONE,
-                                 (uint8_t *)&hrRegs->adc_0_dead_zone,
-                                 sizeof(float));
-
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_1_SCALE_FACTOR,
-                                 (uint8_t *)&hrRegs->adc_1_scale_factor,
-                                 sizeof(float));
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_1_OFFSET_TERM,
-                                 (uint8_t *)&hrRegs->adc_1_offset_term,
-                                 sizeof(float));
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_1_DEAD_ZONE,
-                                 (uint8_t *)&hrRegs->adc_1_dead_zone,
-                                 sizeof(float));
-
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_2_SCALE_FACTOR,
-                                 (uint8_t *)&hrRegs->adc_2_scale_factor,
-                                 sizeof(float));
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_2_OFFSET_TERM,
-                                 (uint8_t *)&hrRegs->adc_2_offset_term,
-                                 sizeof(float));
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_2_DEAD_ZONE,
-                                 (uint8_t *)&hrRegs->adc_2_dead_zone,
-                                 sizeof(float));
-
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_3_SCALE_FACTOR,
-                                 (uint8_t *)&hrRegs->adc_3_scale_factor,
-                                 sizeof(float));
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_3_OFFSET_TERM,
-                                 (uint8_t *)&hrRegs->adc_3_offset_term,
-                                 sizeof(float));
-        (void)modbus_eeprom_read(MODBUS_NVM_ADC_3_DEAD_ZONE,
-                                 (uint8_t *)&hrRegs->adc_3_dead_zone,
-                                 sizeof(float));
-
-        if (BSP_OK != modbus_eeprom_read(MODBUS_NVM_SNTP_SERVER_IP,
-                                         (uint8_t *)&hrRegs->sntp_server_ip,
-                                         sizeof(uint32_t)))
-        {
-            LOG_INF("[Modbus] SNTP IP not in EEPROM, using default.");
-        }
-
-        err = BSP_OK;
-    } while (0);
-
-    if (BSP_OK != err)
+        s_modbus_ctx_ready = true;
+    }
+    else
     {
-        LOG_ERR("[Modbus] Failed to read/write calibration data from EEPROM!!");
+        LOG_ERR("[Modbus] modbus_init failed!");
+        s_modbus_ctx_ready = false;
     }
 
-    LOG_INF("[Modbus] registers initialized");
+    {
+        DataPool_CtxType *ctx = AppDataPool_GetCtx();
+        float             s0  = 1.0F;
+        float             o0  = 0.0F;
+        float             d0  = 0.0F;
+        float             s1  = 1.0F;
+        float             o1  = 0.0F;
+        float             d1  = 0.0F;
+        float             s2  = 1.0F;
+        float             o2  = 0.0F;
+        float             d2  = 0.0F;
+        float             s3  = 1.0F;
+        float             o3  = 0.0F;
+        float             d3  = 0.0F;
 
-    LOG_INF("[Modbus] Calibration values:");
-    LOG_INF("[Modbus]   ADC0: scale=%.6f  offset=%.6f  dead_zone=%.6f",
-            (double)hrRegs->adc_0_scale_factor,
-            (double)hrRegs->adc_0_offset_term, (double)hrRegs->adc_0_dead_zone);
-    LOG_INF("[Modbus]   ADC1: scale=%.6f  offset=%.6f  dead_zone=%.6f",
-            (double)hrRegs->adc_1_scale_factor,
-            (double)hrRegs->adc_1_offset_term, (double)hrRegs->adc_1_dead_zone);
-    LOG_INF("[Modbus]   ADC2: scale=%.6f  offset=%.6f  dead_zone=%.6f",
-            (double)hrRegs->adc_2_scale_factor,
-            (double)hrRegs->adc_2_offset_term, (double)hrRegs->adc_2_dead_zone);
-    LOG_INF("[Modbus]   ADC3: scale=%.6f  offset=%.6f  dead_zone=%.6f",
-            (double)hrRegs->adc_3_scale_factor,
-            (double)hrRegs->adc_3_offset_term, (double)hrRegs->adc_3_dead_zone);
+        (void)DataPool_Get_Adc0ScalingFactor(ctx, &s0);
+        (void)DataPool_Get_Adc0OffsetTerm(ctx, &o0);
+        (void)DataPool_Get_Adc0DeadZone(ctx, &d0);
+        (void)DataPool_Get_Adc1ScalingFactor(ctx, &s1);
+        (void)DataPool_Get_Adc1OffsetTerm(ctx, &o1);
+        (void)DataPool_Get_Adc1DeadZone(ctx, &d1);
+        (void)DataPool_Get_Adc2ScalingFactor(ctx, &s2);
+        (void)DataPool_Get_Adc2OffsetTerm(ctx, &o2);
+        (void)DataPool_Get_Adc2DeadZone(ctx, &d2);
+        (void)DataPool_Get_Adc3ScalingFactor(ctx, &s3);
+        (void)DataPool_Get_Adc3OffsetTerm(ctx, &o3);
+        (void)DataPool_Get_Adc3DeadZone(ctx, &d3);
+
+        LOG_INF("[Modbus] Calibration values:");
+        LOG_INF("[Modbus]   ADC0: scale=%.6f  offset=%.6f  dead_zone=%.6f",
+                (double)s0, (double)o0, (double)d0);
+        LOG_INF("[Modbus]   ADC1: scale=%.6f  offset=%.6f  dead_zone=%.6f",
+                (double)s1, (double)o1, (double)d1);
+        LOG_INF("[Modbus]   ADC2: scale=%.6f  offset=%.6f  dead_zone=%.6f",
+                (double)s2, (double)o2, (double)d2);
+        LOG_INF("[Modbus]   ADC3: scale=%.6f  offset=%.6f  dead_zone=%.6f",
+                (double)s3, (double)o3, (double)d3);
+    }
 
     (void)HAL_IWDG_Refresh(&hiwdg);
 
@@ -654,228 +558,39 @@ static modbus_error_t modbus_process_request(const uint8_t *request,
 {
     static modbus_adu_t request_adu;
     static modbus_adu_t response_adu;
-    static modbus_pdu_t response_pdu;
-    modbus_error_t      err;
-    modbus_exception_t  exception = MODBUS_EXCEPTION_NONE;
+    modbus_error_t      err = MODBUS_ERROR_NOT_INITIALIZED;
 
-    err = modbus_tcp_parse_frame(request, request_len, &request_adu);
-    if (err != MODBUS_OK)
+    if (s_modbus_ctx_ready)
     {
-        LOG_ERR("[Modbus]: Frame parse error: %d", (int)err);
-        return err;
+        err = modbus_tcp_parse_frame(request, request_len, &request_adu);
+        if (err != MODBUS_OK)
+        {
+            LOG_ERR("[Modbus]: Frame parse error: %d", (int)err);
+        }
+        else if ((request_adu.unit_id != 0U) &&
+                 (request_adu.unit_id != s_modbus_unit_id))
+        {
+            *response_len = 0U;
+            err           = MODBUS_OK;
+        }
+        else
+        {
+            (void)memset(&response_adu, 0, sizeof(response_adu));
+
+            err = modbus_slave_process_pdu(&s_modbus_ctx, &request_adu.pdu,
+                                           &response_adu.pdu);
+            if (err == MODBUS_OK)
+            {
+                response_adu.transaction_id = request_adu.transaction_id;
+                response_adu.protocol_id    = 0U;
+                response_adu.unit_id        = s_modbus_unit_id;
+
+                err = modbus_tcp_build_frame(&response_adu, response,
+                                             MODBUS_TCP_MAX_ADU_SIZE,
+                                             response_len);
+            }
+        }
     }
-
-    if ((request_adu.unit_id != 0U) &&
-        (request_adu.unit_id != s_modbus_unit_id))
-    {
-        *response_len = 0U;
-        return MODBUS_OK;
-    }
-
-    (void)memset(&response_pdu, 0, sizeof(response_pdu));
-
-    RegisterLock_Acquire();
-
-    switch (request_adu.pdu.function_code)
-    {
-        case MODBUS_FC_READ_COILS:
-        {
-            uint16_t       start_address;
-            uint16_t       quantity;
-            static uint8_t coil_values[256];
-
-            err = modbus_pdu_decode_read_bits_request(
-                &request_adu.pdu, &start_address, &quantity);
-            if (err == MODBUS_OK)
-            {
-                exception =
-                    modbus_cb_read_coils(start_address, quantity, coil_values);
-                if (exception == MODBUS_EXCEPTION_NONE)
-                {
-                    err = modbus_pdu_encode_read_bits_response(
-                        &response_pdu, MODBUS_FC_READ_COILS, coil_values,
-                        quantity);
-                }
-            }
-            break;
-        }
-
-        case MODBUS_FC_READ_DISCRETE_INPUTS:
-        {
-            uint16_t       start_address;
-            uint16_t       quantity;
-            static uint8_t input_values[256];
-
-            err = modbus_pdu_decode_read_bits_request(
-                &request_adu.pdu, &start_address, &quantity);
-            if (err == MODBUS_OK)
-            {
-                exception = modbus_cb_read_discrete_inputs(
-                    start_address, quantity, input_values);
-                if (exception == MODBUS_EXCEPTION_NONE)
-                {
-                    err = modbus_pdu_encode_read_bits_response(
-                        &response_pdu, MODBUS_FC_READ_DISCRETE_INPUTS,
-                        input_values, quantity);
-                }
-            }
-            break;
-        }
-
-        case MODBUS_FC_READ_HOLDING_REGISTERS:
-        {
-            uint16_t        start_address;
-            uint16_t        quantity;
-            static uint16_t register_values[125];
-
-            err = modbus_pdu_decode_read_registers_request(
-                &request_adu.pdu, &start_address, &quantity);
-            if (err == MODBUS_OK)
-            {
-                exception = modbus_cb_read_holding_registers(
-                    start_address, quantity, register_values);
-                if (exception == MODBUS_EXCEPTION_NONE)
-                {
-                    err = modbus_pdu_encode_read_registers_response(
-                        &response_pdu, MODBUS_FC_READ_HOLDING_REGISTERS,
-                        register_values, quantity);
-                }
-            }
-            break;
-        }
-
-        case MODBUS_FC_READ_INPUT_REGISTERS:
-        {
-            uint16_t        start_address;
-            uint16_t        quantity;
-            static uint16_t register_values[125];
-
-            err = modbus_pdu_decode_read_registers_request(
-                &request_adu.pdu, &start_address, &quantity);
-            if (err == MODBUS_OK)
-            {
-                exception = modbus_cb_read_input_registers(
-                    start_address, quantity, register_values);
-                if (exception == MODBUS_EXCEPTION_NONE)
-                {
-                    err = modbus_pdu_encode_read_registers_response(
-                        &response_pdu, MODBUS_FC_READ_INPUT_REGISTERS,
-                        register_values, quantity);
-                }
-            }
-            break;
-        }
-
-        case MODBUS_FC_WRITE_SINGLE_COIL:
-        {
-            uint16_t address;
-            bool     value;
-
-            err = modbus_pdu_decode_write_single_coil_request(&request_adu.pdu,
-                                                              &address, &value);
-            if (err == MODBUS_OK)
-            {
-                exception = modbus_cb_write_single_coil(address, value);
-                if (exception == MODBUS_EXCEPTION_NONE)
-                {
-                    uint16_t coil_value = value ? 0xFF00U : 0x0000U;
-                    err = modbus_pdu_encode_write_single_response(
-                        &response_pdu, MODBUS_FC_WRITE_SINGLE_COIL, address,
-                        coil_value);
-                }
-            }
-            break;
-        }
-
-        case MODBUS_FC_WRITE_SINGLE_REGISTER:
-        {
-            uint16_t address;
-            uint16_t value;
-
-            err = modbus_pdu_decode_write_single_register_request(
-                &request_adu.pdu, &address, &value);
-            if (err == MODBUS_OK)
-            {
-                exception = modbus_cb_write_single_register(address, value);
-                if (exception == MODBUS_EXCEPTION_NONE)
-                {
-                    err = modbus_pdu_encode_write_single_response(
-                        &response_pdu, MODBUS_FC_WRITE_SINGLE_REGISTER, address,
-                        value);
-                }
-            }
-            break;
-        }
-
-        case MODBUS_FC_WRITE_MULTIPLE_COILS:
-        {
-            uint16_t       start_address;
-            uint16_t       quantity;
-            const uint8_t *values;
-
-            err = modbus_pdu_decode_write_multiple_coils_request(
-                &request_adu.pdu, &start_address, &quantity, &values);
-            if (err == MODBUS_OK)
-            {
-                exception = modbus_cb_write_multiple_coils(start_address,
-                                                           quantity, values);
-                if (exception == MODBUS_EXCEPTION_NONE)
-                {
-                    err = modbus_pdu_encode_write_multiple_response(
-                        &response_pdu, MODBUS_FC_WRITE_MULTIPLE_COILS,
-                        start_address, quantity);
-                }
-            }
-            break;
-        }
-
-        case MODBUS_FC_WRITE_MULTIPLE_REGISTERS:
-        {
-            uint16_t        start_address;
-            uint16_t        quantity;
-            static uint16_t values[123];
-
-            err = modbus_pdu_decode_write_multiple_registers_request(
-                &request_adu.pdu, &start_address, &quantity, values, 123U);
-            if (err == MODBUS_OK)
-            {
-                exception = modbus_cb_write_multiple_registers(
-                    start_address, quantity, values);
-                if (exception == MODBUS_EXCEPTION_NONE)
-                {
-                    err = modbus_pdu_encode_write_multiple_response(
-                        &response_pdu, MODBUS_FC_WRITE_MULTIPLE_REGISTERS,
-                        start_address, quantity);
-                }
-            }
-            break;
-        }
-
-        default:
-            exception = MODBUS_EXCEPTION_ILLEGAL_FUNCTION;
-            break;
-    }
-
-    if (exception != MODBUS_EXCEPTION_NONE)
-    {
-        err = modbus_pdu_encode_exception(
-            &response_pdu, request_adu.pdu.function_code, exception);
-    }
-
-    RegisterLock_Release();
-
-    if (err != MODBUS_OK)
-    {
-        return err;
-    }
-
-    response_adu.transaction_id = request_adu.transaction_id;
-    response_adu.protocol_id    = 0U;
-    response_adu.unit_id        = s_modbus_unit_id;
-    response_adu.pdu            = response_pdu;
-
-    err = modbus_tcp_build_frame(&response_adu, response,
-                                 MODBUS_TCP_MAX_ADU_SIZE, response_len);
 
     return err;
 }

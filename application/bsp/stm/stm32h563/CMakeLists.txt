@@ -70,6 +70,7 @@ set(STM32_Drivers_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/NonSecure/../Drivers/STM32H5xx_HAL_Driver/Src/stm32h5xx_ll_usb.c
     ${CMAKE_CURRENT_SOURCE_DIR}/NonSecure/../Drivers/STM32H5xx_HAL_Driver/Src/stm32h5xx_hal_usart.c
     ${CMAKE_CURRENT_SOURCE_DIR}/NonSecure/../Drivers/STM32H5xx_HAL_Driver/Src/stm32h5xx_hal_usart_ex.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/NonSecure/../Drivers/STM32H5xx_HAL_Driver/Src/stm32h5xx_hal_ramcfg.c
     ${CMAKE_CURRENT_SOURCE_DIR}/NonSecure/../Drivers/BSP/STM32H5xx_Nucleo/stm32h5xx_nucleo.c
 )
 

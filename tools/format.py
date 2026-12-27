@@ -116,6 +116,33 @@ def main():
             "**",
             "*.[ch]",
         ),
+        os.path.join(
+            root_dir,
+            "application",
+            "dependencies",
+            "data_pool",
+            "src",
+            "**",
+            "*.[ch]",
+        ),
+        os.path.join(
+            root_dir,
+            "application",
+            "dependencies",
+            "data_pool",
+            "inc",
+            "**",
+            "*.[ch]",
+        ),
+        os.path.join(
+            root_dir,
+            "application",
+            "dependencies",
+            "data_pool",
+            "generated",
+            "**",
+            "*.[ch]",
+        ),
     ]
 
     files = []

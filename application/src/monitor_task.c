@@ -6,12 +6,12 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+#include "app_data_pool.h"
 #include "app_log.h"
 #include "app_tasks.h"
 #include "bsp.h"
-#include "jerry_device_registers.h"
+#include "data_pool.h"
 #include "lcd_manager.h"
-#include "register_lock.h"
 #include "rtc_manager.h"
 #include "tx_api.h"
 
@@ -118,14 +118,10 @@ static void update_time_and_ao(void)
                 (unsigned int)timeDate.minutes, (unsigned int)timeDate.seconds);
     }
 
-    const jerry_device_holding_registers_t *regs =
-        jerry_device_get_holding_registers();
-
-    /* Snapshot the shared register fields under the lock (BUG-04). */
-    RegisterLock_Acquire();
-    uint16_t pwm_0_duty = (uint16_t)regs->pwm_0_amplitude;
-    uint16_t pwm_1_duty = (uint16_t)regs->pwm_1_amplitude;
-    RegisterLock_Release();
+    uint16_t pwm_0_duty = 0U;
+    uint16_t pwm_1_duty = 0U;
+    (void)DataPool_Get_Pwm0Amplitude(AppDataPool_GetCtx(), &pwm_0_duty);
+    (void)DataPool_Get_Pwm1Amplitude(AppDataPool_GetCtx(), &pwm_1_duty);
 
     LOG_INF("[AO] PWM0:%u PWM1:%u", (unsigned int)pwm_0_duty,
             (unsigned int)pwm_1_duty);
@@ -178,13 +174,10 @@ static void update_lcd_analog(void)
         }
     }
 
-    const jerry_device_holding_registers_t *regs =
-        jerry_device_get_holding_registers();
-
-    RegisterLock_Acquire();
-    uint16_t pwm_0_amplitude = (uint16_t)regs->pwm_0_amplitude;
-    uint16_t pwm_1_amplitude = (uint16_t)regs->pwm_1_amplitude;
-    RegisterLock_Release();
+    uint16_t pwm_0_amplitude = 0U;
+    uint16_t pwm_1_amplitude = 0U;
+    (void)DataPool_Get_Pwm0Amplitude(AppDataPool_GetCtx(), &pwm_0_amplitude);
+    (void)DataPool_Get_Pwm1Amplitude(AppDataPool_GetCtx(), &pwm_1_amplitude);
 
     LcdManager_UpdateAnalogOutput(0U, pwm_0_amplitude);
     LcdManager_UpdateAnalogOutput(1U, pwm_1_amplitude);

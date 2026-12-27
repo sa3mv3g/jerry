@@ -275,10 +275,8 @@ void test_ascii_to_binary_odd_length(void)
 
     len = modbus_ascii_to_binary(ascii, 5, binary, sizeof(binary));
 
-    /* Should return 2 bytes (only complete pairs) */
-    TEST_ASSERT_EQUAL(2, len);
-    TEST_ASSERT_EQUAL_HEX8(0x01, binary[0]);
-    TEST_ASSERT_EQUAL_HEX8(0x03, binary[1]);
+    /* Odd-length input is rejected: returns 0 (API requires even length) */
+    TEST_ASSERT_EQUAL(0, len);
 }
 
 /**
@@ -290,13 +288,12 @@ void test_lrc_write_single_coil(void)
     uint8_t data[] = {0x01, 0x05, 0x00, 0xAC, 0xFF, 0x00};
     uint8_t lrc = modbus_lrc(data, sizeof(data));
 
-    /* Verify LRC is calculated */
-    /* Sum = 0x01 + 0x05 + 0x00 + 0xAC + 0xFF + 0x00 = 0x1AB */
-    /* Low byte = 0xAB, Two's complement = 0x55 */
-    TEST_ASSERT_EQUAL_HEX8(0x55, lrc);
+    /* Known-answer: sum = 0x01+0x05+0x00+0xAC+0xFF+0x00 = 0x1B1,
+     * low byte 0xB1, two's complement = 0x4F */
+    TEST_ASSERT_EQUAL_HEX8(0x4F, lrc);
 
     /* Verify with LRC appended */
-    uint8_t data_with_lrc[] = {0x01, 0x05, 0x00, 0xAC, 0xFF, 0x00, 0x55};
+    uint8_t data_with_lrc[] = {0x01, 0x05, 0x00, 0xAC, 0xFF, 0x00, 0x4F};
     TEST_ASSERT_TRUE(modbus_lrc_verify(data_with_lrc, sizeof(data_with_lrc)));
 }
 

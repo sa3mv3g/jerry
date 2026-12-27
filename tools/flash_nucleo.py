@@ -70,7 +70,7 @@ class ConnectionType(Enum):
 
 @dataclass
 class OptionByteConfig:
-    """Configuration for STM32H563 TrustZone option bytes."""
+    """Configuration for STM32H563 TrustZone and RAM option bytes."""
 
     # TrustZone enable value (0xB4 enables TrustZone)
     tzen: int = 0xB4
@@ -87,6 +87,12 @@ class OptionByteConfig:
 
     # Secure boot address (0x0C0000 = 0x0C000000 >> 8)
     secbootadd: int = 0x0C0000
+
+    # SRAM3 ECC configuration (0x0 = enable SRAM3 ECC check)
+    sram3_ecc: int = 0x0
+
+    # SRAM1_3 Reset configuration (0x0 = erase SRAM1 and SRAM3 on system reset)
+    sram1_3_rst: int = 0x0
 
 
 @dataclass
@@ -494,14 +500,16 @@ def configure_trustzone(
         time.sleep(2)
 
     logger.info("=" * 60)
-    logger.info("STEP 2: Configuring Secure Regions and Boot Address")
+    logger.info("STEP 2: Configuring Secure Regions, Boot Address, and RAM Option Bytes")
     logger.info("=" * 60)
 
-    # Step 2: Configure secure watermarks and boot address
+    # Step 2: Configure secure watermarks, boot address, and RAM option bytes
     programmer.write_option_bytes(
         SECWM2_STRT=config.secwm2_strt,
         SECWM2_END=config.secwm2_end,
         SECBOOTADD=config.secbootadd,
+        SRAM3_ECC=config.sram3_ecc,
+        SRAM1_3_RST=config.sram1_3_rst,
     )
 
     logger.info("TrustZone configuration complete!")
