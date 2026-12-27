@@ -384,7 +384,7 @@
 //   <o.2>  RTC_IRQn              <0=> Secure state
 //   <o.3>  RTC_S_IRQn            <0=> Secure state
 //   <o.4>  TAMP_IRQn             <0=> Secure state
-//   <o.5>  RAMCFG_IRQn           <0=> Secure state
+//   <o.5>  RAMCFG_IRQn           <1=> Non-Secure state
 //   <o.6>  FLASH_IRQn            <0=> Secure state
 //   <o.7>  FLASH_S_IRQn          <0=> Secure state
 //   <o.8>  GTZC_IRQn             <0=> Secure state
@@ -412,7 +412,7 @@
 //   <o.30> GPDMA1_Channel3_IRQn  <1=> Non-Secure state
 //   <o.31> GPDMA1_Channel4_IRQn  <1=> Non-Secure state
 */
-#define NVIC_INIT_ITNS0_VAL      0xF9000000
+#define NVIC_INIT_ITNS0_VAL      0xF9000020
 
 /*
 //   </e>

@@ -60,6 +60,8 @@ IWDG_HandleTypeDef hiwdg;
 
 UART_HandleTypeDef hlpuart1;
 
+RAMCFG_HandleTypeDef hramcfg_SRAM3;
+
 RTC_HandleTypeDef hrtc;
 
 TIM_HandleTypeDef htim1;
@@ -525,6 +527,42 @@ void MX_LPUART1_UART_Init(void)
   /* USER CODE BEGIN LPUART1_Init 2 */
 
   /* USER CODE END LPUART1_Init 2 */
+
+}
+
+/**
+  * @brief RAMCFG Initialization Function
+  * @param None
+  * @retval None
+  */
+void MX_RAMCFG_Init(void)
+{
+
+  /* USER CODE BEGIN RAMCFG_Init 0 */
+
+  /* USER CODE END RAMCFG_Init 0 */
+
+  /* USER CODE BEGIN RAMCFG_Init 1 */
+
+  /* USER CODE END RAMCFG_Init 1 */
+
+  /** Initialize RAMCFG SRAM3
+  */
+  hramcfg_SRAM3.Instance = RAMCFG_SRAM3;
+  if (HAL_RAMCFG_Init(&hramcfg_SRAM3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN RAMCFG_Init 2 */
+  if (HAL_RAMCFG_StartECC(&hramcfg_SRAM3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_RAMCFG_EnableNotification(&hramcfg_SRAM3, (RAMCFG_IT_SINGLEERR | RAMCFG_IT_DOUBLEERR)) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE END RAMCFG_Init 2 */
 
 }
 

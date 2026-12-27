@@ -31,11 +31,8 @@ from pymodbus.client import ModbusTcpClient
 from pymodbus.exceptions import ModbusException
 
 
-def test_tcp_connection(
-    host: str,
-    port: int,
-    source_ip: Optional[str] = None,
-    timeout: float = 5.0
+def run_tcp_connection(
+    host: str, port: int, source_ip: Optional[str] = None, timeout: float = 5.0
 ) -> bool:
     """
     Test raw TCP connection to the target.
@@ -49,9 +46,9 @@ def test_tcp_connection(
     Returns:
         True if connection successful, False otherwise
     """
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print("TCP Connection Test")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
     print(f"  Target:     {host}:{port}")
     print(f"  Source IP:  {source_ip or 'auto'}")
     print(f"  Timeout:    {timeout}s")
@@ -70,7 +67,7 @@ def test_tcp_connection(
         elapsed = (time.perf_counter() - start_time) * 1000
 
         local_addr = sock.getsockname()
-        print(f"\n  ✓ TCP Connected!")
+        print("\n  ✓ TCP Connected!")
         print(f"    Local endpoint:  {local_addr[0]}:{local_addr[1]}")
         print(f"    Connect time:    {elapsed:.2f} ms")
 
@@ -84,15 +81,15 @@ def test_tcp_connection(
         print(f"\n  ✗ Connection failed: {e}")
         return False
     finally:
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
 
 
-def test_modbus_connection(
+def run_modbus_connection(
     host: str,
     port: int,
     unit_id: int,
     source_ip: Optional[str] = None,
-    timeout: float = 5.0
+    timeout: float = 5.0,
 ) -> bool:
     """
     Test Modbus TCP connection and perform basic read operation.
@@ -107,9 +104,9 @@ def test_modbus_connection(
     Returns:
         True if Modbus communication successful, False otherwise
     """
-    print(f"\n{'='*60}")
+    print(f"\n{'=' * 60}")
     print("Modbus TCP Connection Test")
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
     print(f"  Target:     {host}:{port}")
     print(f"  Unit ID:    {unit_id}")
     print(f"  Source IP:  {source_ip or 'auto'}")
@@ -118,32 +115,25 @@ def test_modbus_connection(
     # Create client with source address if specified
     if source_ip:
         client = ModbusTcpClient(
-            host=host,
-            port=port,
-            timeout=timeout,
-            source_address=(source_ip, 0)
+            host=host, port=port, timeout=timeout, source_address=(source_ip, 0)
         )
     else:
-        client = ModbusTcpClient(
-            host=host,
-            port=port,
-            timeout=timeout
-        )
+        client = ModbusTcpClient(host=host, port=port, timeout=timeout)
 
     client.slave = unit_id
 
     try:
         start_time = time.perf_counter()
         if not client.connect():
-            print(f"\n  ✗ Modbus connection failed")
+            print("\n  ✗ Modbus connection failed")
             return False
 
         connect_time = (time.perf_counter() - start_time) * 1000
-        print(f"\n  ✓ Modbus Connected!")
+        print("\n  ✓ Modbus Connected!")
         print(f"    Connect time: {connect_time:.2f} ms")
 
         # Test read holding registers (FC03)
-        print(f"\n  Testing Read Holding Registers (FC03)...")
+        print("\n  Testing Read Holding Registers (FC03)...")
         start_time = time.perf_counter()
         result = client.read_holding_registers(address=0, count=1)
         read_time = (time.perf_counter() - start_time) * 1000
@@ -152,12 +142,12 @@ def test_modbus_connection(
             print(f"    ✗ Read failed: {result}")
             return False
 
-        print(f"    ✓ Read successful!")
+        print("    ✓ Read successful!")
         print(f"      Register[0] = {result.registers[0]}")
         print(f"      Response time: {read_time:.2f} ms")
 
         # Test read coils (FC01)
-        print(f"\n  Testing Read Coils (FC01)...")
+        print("\n  Testing Read Coils (FC01)...")
         start_time = time.perf_counter()
         result = client.read_coils(address=0, count=8)
         read_time = (time.perf_counter() - start_time) * 1000
@@ -166,12 +156,12 @@ def test_modbus_connection(
             print(f"    ✗ Read failed: {result}")
             return False
 
-        print(f"    ✓ Read successful!")
+        print("    ✓ Read successful!")
         print(f"      Coils[0:8] = {result.bits[:8]}")
         print(f"      Response time: {read_time:.2f} ms")
 
         # Test read input registers (FC04)
-        print(f"\n  Testing Read Input Registers (FC04)...")
+        print("\n  Testing Read Input Registers (FC04)...")
         start_time = time.perf_counter()
         result = client.read_input_registers(address=0, count=4)
         read_time = (time.perf_counter() - start_time) * 1000
@@ -180,7 +170,7 @@ def test_modbus_connection(
             print(f"    ✗ Read failed: {result}")
             return False
 
-        print(f"    ✓ Read successful!")
+        print("    ✓ Read successful!")
         print(f"      Input Registers = {result.registers}")
         print(f"      Response time: {read_time:.2f} ms")
 
@@ -194,7 +184,7 @@ def test_modbus_connection(
         return False
     finally:
         client.close()
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
 
 
 def main():
@@ -216,40 +206,30 @@ Examples:
   # Full test with all options
   python test_modbus_connection.py --host 169.254.4.100 --port 502 --unit-id 1 \\
                                    --source-ip 169.254.4.50 --timeout 10
-"""
+""",
+    )
+    parser.add_argument("--host", required=True, help="Modbus TCP server IP address")
+    parser.add_argument(
+        "--port", type=int, default=502, help="Modbus TCP server port (default: 502)"
     )
     parser.add_argument(
-        "--host",
-        required=True,
-        help="Modbus TCP server IP address"
-    )
-    parser.add_argument(
-        "--port",
-        type=int,
-        default=502,
-        help="Modbus TCP server port (default: 502)"
-    )
-    parser.add_argument(
-        "--unit-id",
-        type=int,
-        default=1,
-        help="Modbus unit/slave ID (default: 1)"
+        "--unit-id", type=int, default=1, help="Modbus unit/slave ID (default: 1)"
     )
     parser.add_argument(
         "--source-ip",
         default=None,
-        help="Source IP address to bind to (for multi-interface systems)"
+        help="Source IP address to bind to (for multi-interface systems)",
     )
     parser.add_argument(
         "--timeout",
         type=float,
         default=5.0,
-        help="Connection timeout in seconds (default: 5.0)"
+        help="Connection timeout in seconds (default: 5.0)",
     )
     parser.add_argument(
         "--tcp-only",
         action="store_true",
-        help="Test only TCP connection, skip Modbus test"
+        help="Test only TCP connection, skip Modbus test",
     )
 
     args = parser.parse_args()
@@ -263,12 +243,7 @@ Examples:
     print("=" * 60)
 
     # Test TCP connection first
-    tcp_ok = test_tcp_connection(
-        args.host,
-        args.port,
-        args.source_ip,
-        args.timeout
-    )
+    tcp_ok = run_tcp_connection(args.host, args.port, args.source_ip, args.timeout)
 
     if not tcp_ok:
         print("\n✗ TCP connection failed - cannot proceed with Modbus test")
@@ -279,12 +254,8 @@ Examples:
         sys.exit(0)
 
     # Test Modbus connection
-    modbus_ok = test_modbus_connection(
-        args.host,
-        args.port,
-        args.unit_id,
-        args.source_ip,
-        args.timeout
+    modbus_ok = run_modbus_connection(
+        args.host, args.port, args.unit_id, args.source_ip, args.timeout
     )
 
     if modbus_ok:

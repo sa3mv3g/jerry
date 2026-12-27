@@ -21,6 +21,7 @@ typedef int bsp_error_t;
 #define BSP_BUSY        ((bsp_error_t)2) /*!< Resource is busy */
 #define BSP_TIMEOUT     ((bsp_error_t)3) /*!< Operation timed out */
 #define BSP_INVALID_ARG ((bsp_error_t)4) /*!< Invalid argument provided */
+#define BSP_NOT_FOUND   ((bsp_error_t)5) /*!< Requested entry not found */
 
 /**
  * @defgroup BSP_ADC1_Channels ADC1 Channel Indices

@@ -39,12 +39,23 @@ void BSP_I2C_Controller_MutexInit(void)
 
 UINT BSP_I2C_Controller_MutexLock(void)
 {
-    return tx_mutex_get(&BSP_I2C4_Mutex, BSP_I2C_MS_TO_TICKS(SEMPHR_TIMEOUT));
+    UINT status = (UINT)TX_SUCCESS;
+
+    if (tx_thread_identify() != TX_NULL)
+    {
+        status =
+            tx_mutex_get(&BSP_I2C4_Mutex, BSP_I2C_MS_TO_TICKS(SEMPHR_TIMEOUT));
+    }
+
+    return status;
 }
 
 void BSP_I2C_Controller_MutexUnlock(void)
 {
-    (void)tx_mutex_put(&BSP_I2C4_Mutex);
+    if (tx_thread_identify() != TX_NULL)
+    {
+        (void)tx_mutex_put(&BSP_I2C4_Mutex);
+    }
 }
 
 bsp_error_t BSP_I2C_Target_ParamsInit(BSP_I2C_Target_State_t *statePtr)

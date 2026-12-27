@@ -35,31 +35,6 @@
 #define MAX_WRITE_REGISTERS 123U
 
 /* ==========================================================================
- * Context Structure Definition
- * ========================================================================== */
-
-/**
- * @brief Modbus context structure
- *
- * Contains all state and configuration for a Modbus instance.
- */
-struct modbus_context
-{
-    modbus_config_t config;      /**< Configuration */
-    modbus_state_t  state;       /**< Current state */
-    bool            initialized; /**< Initialization flag */
-
-    /* Buffers for temporary data */
-    uint8_t  coil_buffer[256];     /**< Buffer for coil data */
-    uint16_t register_buffer[125]; /**< Buffer for register data */
-
-    /* Statistics */
-    uint32_t requests_processed; /**< Number of requests processed */
-    uint32_t errors_count;       /**< Number of errors */
-    uint32_t exceptions_sent;    /**< Number of exceptions sent */
-};
-
-/* ==========================================================================
  * Context Management Functions
  * ========================================================================== */
 

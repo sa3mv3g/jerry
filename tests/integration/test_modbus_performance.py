@@ -22,11 +22,9 @@ import statistics
 import sys
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Callable, Optional
 
 from pymodbus.client import ModbusTcpClient
-from pymodbus.exceptions import ModbusException
 
 # Default configuration
 DEFAULT_HOST = "192.168.1.100"
@@ -37,6 +35,7 @@ DEFAULT_UNIT_ID = 1
 @dataclass
 class PerformanceResult:
     """Performance test result."""
+
     test_name: str
     total_requests: int
     successful_requests: int
@@ -114,7 +113,7 @@ class PerformanceResult:
         print(f"  Success Rate:        {self.success_rate:.2f}%")
         print(f"  Total Time:          {self.total_time_sec:.3f} sec")
         print(f"  Throughput:          {self.requests_per_second:.2f} req/sec")
-        print(f"\n  Latency Statistics (ms):")
+        print("\n  Latency Statistics (ms):")
         print(f"    Min:               {self.min_latency_ms:.3f}")
         print(f"    Max:               {self.max_latency_ms:.3f}")
         print(f"    Average:           {self.avg_latency_ms:.3f}")
@@ -130,7 +129,7 @@ def run_performance_test(
     test_name: str,
     operation: Callable[[], bool],
     num_requests: int,
-    delay_between_requests_ms: float = 0
+    delay_between_requests_ms: float = 0,
 ) -> PerformanceResult:
     """
     Run a performance test with the given operation.
@@ -183,7 +182,7 @@ def run_performance_test(
         successful_requests=successful,
         failed_requests=failed,
         total_time_sec=total_time,
-        latencies_ms=latencies
+        latencies_ms=latencies,
     )
 
 
@@ -191,41 +190,46 @@ def run_performance_test(
 _g_unit_id: int = DEFAULT_UNIT_ID
 
 
-def test_read_single_register(client: ModbusTcpClient, num_requests: int) -> PerformanceResult:
+def run_read_single_register(
+    client: ModbusTcpClient, num_requests: int
+) -> PerformanceResult:
     """Test reading a single holding register."""
+
     def operation() -> bool:
         result = client.read_holding_registers(address=0, count=1, device_id=_g_unit_id)
         return not result.isError()
 
     return run_performance_test(
-        client,
-        "Read Single Holding Register (FC03)",
-        operation,
-        num_requests
+        client, "Read Single Holding Register (FC03)", operation, num_requests
     )
 
 
-def test_read_multiple_registers(client: ModbusTcpClient, num_requests: int, count: int = 10) -> PerformanceResult:
+def run_read_multiple_registers(
+    client: ModbusTcpClient, num_requests: int, count: int = 10
+) -> PerformanceResult:
     """Test reading multiple holding registers.
 
-    Note: Uses PWM registers at addresses 0-11 which are contiguous.
+    Note: Uses the contiguous valid HR block 0-7 (PWM amplitude/phase).
+    Addresses 8-11 are gaps in config/jerry_registers.json and the firmware
+    correctly returns ILLEGAL_DATA_ADDRESS there.
     """
-    # Limit count to valid contiguous range (PWM registers 0-11)
-    safe_count = min(count, 12)
+    # Limit count to the valid contiguous HR block (0-7)
+    safe_count = min(count, 8)
 
     def operation() -> bool:
-        result = client.read_holding_registers(address=0, count=safe_count, device_id=_g_unit_id)
+        result = client.read_holding_registers(
+            address=0, count=safe_count, device_id=_g_unit_id
+        )
         return not result.isError()
 
     return run_performance_test(
-        client,
-        f"Read {safe_count} Holding Registers (FC03)",
-        operation,
-        num_requests
+        client, f"Read {safe_count} Holding Registers (FC03)", operation, num_requests
     )
 
 
-def test_write_single_register(client: ModbusTcpClient, num_requests: int) -> PerformanceResult:
+def run_write_single_register(
+    client: ModbusTcpClient, num_requests: int
+) -> PerformanceResult:
     """Test writing a single holding register (PWM duty cycle)."""
     value = 0
 
@@ -237,21 +241,20 @@ def test_write_single_register(client: ModbusTcpClient, num_requests: int) -> Pe
         return not result.isError()
 
     return run_performance_test(
-        client,
-        "Write Single Holding Register (FC06)",
-        operation,
-        num_requests
+        client, "Write Single Holding Register (FC06)", operation, num_requests
     )
 
 
-def test_write_multiple_registers(client: ModbusTcpClient, num_requests: int, count: int = 4) -> PerformanceResult:
-    """Test writing multiple holding registers (PWM duty cycles).
+def run_write_multiple_registers(
+    client: ModbusTcpClient, num_requests: int, count: int = 4
+) -> PerformanceResult:
+    """Test writing multiple holding registers (PWM amplitude/phase).
 
-    Note: Uses PWM duty cycle registers at addresses 0, 3, 6, 9.
-    For contiguous writes, we use addresses 0-3 (pwm_0_duty_cycle and pwm_0_frequency).
+    Note: Uses the contiguous writable HR block 0-7 (PWM amp/phase regs).
+    Addresses 8-11 are gaps and would return ILLEGAL_DATA_ADDRESS.
     """
-    # Use safe contiguous range
-    safe_count = min(count, 3)
+    # Use safe contiguous writable range (HR 0-7)
+    safe_count = min(count, 8)
     values = [1000 + i * 100 for i in range(safe_count)]
 
     def operation() -> bool:
@@ -259,16 +262,16 @@ def test_write_multiple_registers(client: ModbusTcpClient, num_requests: int, co
         return not result.isError()
 
     return run_performance_test(
-        client,
-        f"Write {safe_count} Holding Registers (FC16)",
-        operation,
-        num_requests
+        client, f"Write {safe_count} Holding Registers (FC16)", operation, num_requests
     )
 
 
-def test_read_coils(client: ModbusTcpClient, num_requests: int, count: int = 16) -> PerformanceResult:
+def run_read_coils(
+    client: ModbusTcpClient, num_requests: int, count: int = 16
+) -> PerformanceResult:
     """Test reading coils (digital outputs 0-15)."""
-    # Coils 0-27 are valid (16 digital outputs + 8 digital inputs + 4 PWM enables)
+    # Coils 0-27 are valid (16 DO + 8 DI mirrors + 4 PWM enables);
+    # 28-29 are the gap, so 28 is the max contiguous count from 0.
     safe_count = min(count, 28)
 
     def operation() -> bool:
@@ -276,14 +279,13 @@ def test_read_coils(client: ModbusTcpClient, num_requests: int, count: int = 16)
         return not result.isError()
 
     return run_performance_test(
-        client,
-        f"Read {safe_count} Coils (FC01)",
-        operation,
-        num_requests
+        client, f"Read {safe_count} Coils (FC01)", operation, num_requests
     )
 
 
-def test_write_single_coil(client: ModbusTcpClient, num_requests: int) -> PerformanceResult:
+def run_write_single_coil(
+    client: ModbusTcpClient, num_requests: int
+) -> PerformanceResult:
     """Test writing a single coil (digital output 0)."""
     value = False
 
@@ -294,48 +296,49 @@ def test_write_single_coil(client: ModbusTcpClient, num_requests: int) -> Perfor
         return not result.isError()
 
     return run_performance_test(
-        client,
-        "Write Single Coil (FC05)",
-        operation,
-        num_requests
+        client, "Write Single Coil (FC05)", operation, num_requests
     )
 
 
-def test_read_input_registers(client: ModbusTcpClient, num_requests: int, count: int = 4) -> PerformanceResult:
+def run_read_input_registers(
+    client: ModbusTcpClient, num_requests: int, count: int = 4
+) -> PerformanceResult:
     """Test reading input registers (ADC values 0-3)."""
     # Input registers 0-3 are ADC values (contiguous)
     safe_count = min(count, 4)
 
     def operation() -> bool:
-        result = client.read_input_registers(address=0, count=safe_count, device_id=_g_unit_id)
+        result = client.read_input_registers(
+            address=0, count=safe_count, device_id=_g_unit_id
+        )
         return not result.isError()
 
     return run_performance_test(
-        client,
-        f"Read {safe_count} Input Registers (FC04)",
-        operation,
-        num_requests
+        client, f"Read {safe_count} Input Registers (FC04)", operation, num_requests
     )
 
 
-def test_read_discrete_inputs(client: ModbusTcpClient, num_requests: int, count: int = 8) -> PerformanceResult:
+def run_read_discrete_inputs(
+    client: ModbusTcpClient, num_requests: int, count: int = 8
+) -> PerformanceResult:
     """Test reading discrete inputs (digital inputs 0-7)."""
     # Discrete inputs 0-7 are valid
     safe_count = min(count, 8)
 
     def operation() -> bool:
-        result = client.read_discrete_inputs(address=0, count=safe_count, device_id=_g_unit_id)
+        result = client.read_discrete_inputs(
+            address=0, count=safe_count, device_id=_g_unit_id
+        )
         return not result.isError()
 
     return run_performance_test(
-        client,
-        f"Read {safe_count} Discrete Inputs (FC02)",
-        operation,
-        num_requests
+        client, f"Read {safe_count} Discrete Inputs (FC02)", operation, num_requests
     )
 
 
-def test_mixed_operations(client: ModbusTcpClient, num_requests: int) -> PerformanceResult:
+def run_mixed_operations(
+    client: ModbusTcpClient, num_requests: int
+) -> PerformanceResult:
     """Test mixed read/write operations using valid address ranges."""
     counter = 0
 
@@ -345,29 +348,34 @@ def test_mixed_operations(client: ModbusTcpClient, num_requests: int) -> Perform
         op_type = counter % 4
 
         if op_type == 0:
-            # Read PWM registers (addresses 0-5)
-            result = client.read_holding_registers(address=0, count=6, device_id=_g_unit_id)
+            # Read PWM registers (addresses 0-7, contiguous valid block)
+            result = client.read_holding_registers(
+                address=0, count=8, device_id=_g_unit_id
+            )
         elif op_type == 1:
-            # Write PWM duty cycle (address 0, range 0-10000)
-            result = client.write_register(address=0, value=(counter * 100) % 10001, device_id=_g_unit_id)
+            # Write PWM amplitude (address 0, range 0-10000)
+            result = client.write_register(
+                address=0, value=(counter * 100) % 10001, device_id=_g_unit_id
+            )
         elif op_type == 2:
             # Read digital output coils (addresses 0-7)
             result = client.read_coils(address=0, count=8, device_id=_g_unit_id)
         else:
             # Read ADC input registers (addresses 0-3)
-            result = client.read_input_registers(address=0, count=4, device_id=_g_unit_id)
+            result = client.read_input_registers(
+                address=0, count=4, device_id=_g_unit_id
+            )
 
         return not result.isError()
 
     return run_performance_test(
-        client,
-        "Mixed Operations (Read/Write)",
-        operation,
-        num_requests
+        client, "Mixed Operations (Read/Write)", operation, num_requests
     )
 
 
-def test_sustained_load(client: ModbusTcpClient, duration_sec: int = 30) -> PerformanceResult:
+def run_sustained_load(
+    client: ModbusTcpClient, duration_sec: int = 30
+) -> PerformanceResult:
     """Test sustained load for a specified duration using valid addresses."""
     latencies = []
     successful = 0
@@ -382,8 +390,10 @@ def test_sustained_load(client: ModbusTcpClient, duration_sec: int = 30) -> Perf
     while time.perf_counter() < end_time:
         req_start = time.perf_counter()
         try:
-            # Read PWM registers (addresses 0-5, contiguous)
-            result = client.read_holding_registers(address=0, count=6, device_id=_g_unit_id)
+            # Read PWM registers (addresses 0-7, contiguous valid block)
+            result = client.read_holding_registers(
+                address=0, count=8, device_id=_g_unit_id
+            )
             if not result.isError():
                 successful += 1
                 req_end = time.perf_counter()
@@ -397,7 +407,9 @@ def test_sustained_load(client: ModbusTcpClient, duration_sec: int = 30) -> Perf
         current_time = time.perf_counter()
         if current_time - last_progress >= 5:
             elapsed = current_time - start_time
-            print(f"  Progress: {elapsed:.0f}/{duration_sec} sec, {successful} successful")
+            print(
+                f"  Progress: {elapsed:.0f}/{duration_sec} sec, {successful} successful"
+            )
             last_progress = current_time
 
     total_time = time.perf_counter() - start_time
@@ -408,11 +420,13 @@ def test_sustained_load(client: ModbusTcpClient, duration_sec: int = 30) -> Perf
         successful_requests=successful,
         failed_requests=failed,
         total_time_sec=total_time,
-        latencies_ms=latencies
+        latencies_ms=latencies,
     )
 
 
-def test_burst(client: ModbusTcpClient, burst_size: int = 100, num_bursts: int = 10) -> PerformanceResult:
+def run_burst(
+    client: ModbusTcpClient, burst_size: int = 100, num_bursts: int = 10
+) -> PerformanceResult:
     """Test burst communication pattern using valid addresses."""
     latencies = []
     successful = 0
@@ -428,8 +442,10 @@ def test_burst(client: ModbusTcpClient, burst_size: int = 100, num_bursts: int =
         for _ in range(burst_size):
             req_start = time.perf_counter()
             try:
-                # Read PWM registers (addresses 0-5, contiguous)
-                result = client.read_holding_registers(address=0, count=6, device_id=_g_unit_id)
+                # Read PWM registers (addresses 0-7, contiguous valid block)
+                result = client.read_holding_registers(
+                    address=0, count=8, device_id=_g_unit_id
+                )
                 if not result.isError():
                     successful += 1
                     req_end = time.perf_counter()
@@ -450,7 +466,7 @@ def test_burst(client: ModbusTcpClient, burst_size: int = 100, num_bursts: int =
         successful_requests=successful,
         failed_requests=failed,
         total_time_sec=total_time,
-        latencies_ms=latencies
+        latencies_ms=latencies,
     )
 
 
@@ -459,7 +475,7 @@ def run_all_performance_tests(
     port: int,
     unit_id: int,
     quick: bool = False,
-    source_ip: Optional[str] = None
+    source_ip: Optional[str] = None,
 ) -> list[PerformanceResult]:
     """Run all performance tests.
 
@@ -480,10 +496,7 @@ def run_all_performance_tests(
     # Create client with source address if specified
     if source_ip:
         client = ModbusTcpClient(
-            host=host,
-            port=port,
-            timeout=5,
-            source_address=(source_ip, 0)
+            host=host, port=port, timeout=5, source_address=(source_ip, 0)
         )
     else:
         client = ModbusTcpClient(host=host, port=port, timeout=5)
@@ -515,32 +528,47 @@ def run_all_performance_tests(
 
     try:
         # Basic read tests (using valid address ranges)
-        results.append(test_read_single_register(client, num_requests))
-        results.append(test_read_multiple_registers(client, num_requests, count=6))  # PWM regs 0-5
-        results.append(test_read_multiple_registers(client, num_requests, count=12)) # PWM regs 0-11
+        results.append(run_read_single_register(client, num_requests))
+        results.append(
+            run_read_multiple_registers(client, num_requests, count=6)
+        )  # HR 0-5
+        results.append(
+            run_read_multiple_registers(client, num_requests, count=8)
+        )  # HR 0-7 (max contiguous)
 
-        # Basic write tests (using PWM duty cycle registers)
-        results.append(test_write_single_register(client, num_requests))
-        results.append(test_write_multiple_registers(client, num_requests, count=3))  # Regs 0-2
+        # Basic write tests (using PWM amplitude/phase registers 0-7)
+        results.append(run_write_single_register(client, num_requests))
+        results.append(
+            run_write_multiple_registers(client, num_requests, count=8)
+        )  # HR 0-7
 
         # Coil tests (digital outputs 0-15, inputs 16-23, PWM enables 24-27)
-        results.append(test_read_coils(client, num_requests, count=16))  # Digital outputs
-        results.append(test_write_single_coil(client, num_requests))
+        results.append(
+            run_read_coils(client, num_requests, count=16)
+        )  # Digital outputs
+        results.append(run_write_single_coil(client, num_requests))
 
         # Input register tests (ADC values 0-3)
-        results.append(test_read_input_registers(client, num_requests, count=4))
-        results.append(test_read_discrete_inputs(client, num_requests, count=8))
+        results.append(run_read_input_registers(client, num_requests, count=4))
+        results.append(run_read_discrete_inputs(client, num_requests, count=8))
 
         # Mixed operations
-        results.append(test_mixed_operations(client, num_requests))
+        results.append(run_mixed_operations(client, num_requests))
 
         # Sustained load test
-        results.append(test_sustained_load(client, sustained_duration))
+        results.append(run_sustained_load(client, sustained_duration))
 
         # Burst test
-        results.append(test_burst(client, burst_size, num_bursts))
+        results.append(run_burst(client, burst_size, num_bursts))
 
     finally:
+        # Teardown: restore written HRs (0-7) to 0 and written coil 0 to
+        # False so no state leaks into subsequent runs / other tests.
+        try:
+            client.write_registers(address=0, values=[0] * 8, device_id=unit_id)
+            client.write_coil(address=0, value=False, device_id=unit_id)
+        except Exception as e:  # noqa: BLE001
+            print(f"Warning: teardown restore failed: {e}")
         client.close()
         print("\nConnection closed.")
 
@@ -552,15 +580,19 @@ def print_summary(results: list[PerformanceResult]) -> None:
     print("\n" + "=" * 80)
     print("PERFORMANCE TEST SUMMARY")
     print("=" * 80)
-    print(f"{'Test Name':<45} {'Req/s':>10} {'Avg(ms)':>10} {'P95(ms)':>10} {'Success':>10}")
+    print(
+        f"{'Test Name':<45} {'Req/s':>10} {'Avg(ms)':>10} {'P95(ms)':>10} {'Success':>10}"
+    )
     print("-" * 80)
 
     for result in results:
-        print(f"{result.test_name:<45} "
-              f"{result.requests_per_second:>10.1f} "
-              f"{result.avg_latency_ms:>10.3f} "
-              f"{result.p95_latency_ms:>10.3f} "
-              f"{result.success_rate:>9.1f}%")
+        print(
+            f"{result.test_name:<45} "
+            f"{result.requests_per_second:>10.1f} "
+            f"{result.avg_latency_ms:>10.3f} "
+            f"{result.p95_latency_ms:>10.3f} "
+            f"{result.success_rate:>9.1f}%"
+        )
 
     print("=" * 80)
 
@@ -572,14 +604,18 @@ def print_summary(results: list[PerformanceResult]) -> None:
     for r in results:
         all_latencies.extend(r.latencies_ms)
 
-    print(f"\nOverall Statistics:")
+    print("\nOverall Statistics:")
     print(f"  Total Requests:      {total_requests}")
     print(f"  Total Successful:    {total_successful}")
     print(f"  Total Failed:        {total_failed}")
-    print(f"  Overall Success:     {(total_successful/total_requests)*100:.2f}%" if total_requests > 0 else "  N/A")
+    print(
+        f"  Overall Success:     {(total_successful / total_requests) * 100:.2f}%"
+        if total_requests > 0
+        else "  N/A"
+    )
 
     if all_latencies:
-        print(f"\n  Combined Latency Statistics (ms):")
+        print("\n  Combined Latency Statistics (ms):")
         print(f"    Min:               {min(all_latencies):.3f}")
         print(f"    Max:               {max(all_latencies):.3f}")
         print(f"    Average:           {statistics.mean(all_latencies):.3f}")
@@ -588,40 +624,34 @@ def print_summary(results: list[PerformanceResult]) -> None:
 
 def main():
     """Main entry point."""
-    parser = argparse.ArgumentParser(
-        description="Modbus TCP Performance Test"
-    )
+    parser = argparse.ArgumentParser(description="Modbus TCP Performance Test")
     parser.add_argument(
         "--host",
         default=DEFAULT_HOST,
-        help=f"Modbus TCP server IP address (default: {DEFAULT_HOST})"
+        help=f"Modbus TCP server IP address (default: {DEFAULT_HOST})",
     )
     parser.add_argument(
         "--port",
         type=int,
         default=DEFAULT_PORT,
-        help=f"Modbus TCP server port (default: {DEFAULT_PORT})"
+        help=f"Modbus TCP server port (default: {DEFAULT_PORT})",
     )
     parser.add_argument(
         "--unit-id",
         type=int,
         default=DEFAULT_UNIT_ID,
-        help=f"Modbus unit ID (default: {DEFAULT_UNIT_ID})"
+        help=f"Modbus unit ID (default: {DEFAULT_UNIT_ID})",
     )
     parser.add_argument(
-        "--quick",
-        action="store_true",
-        help="Run quick tests with fewer iterations"
+        "--quick", action="store_true", help="Run quick tests with fewer iterations"
     )
     parser.add_argument(
-        "--detailed",
-        action="store_true",
-        help="Print detailed results for each test"
+        "--detailed", action="store_true", help="Print detailed results for each test"
     )
     parser.add_argument(
         "--source-ip",
         default=None,
-        help="Source IP address to bind to (for multi-interface/VPN systems)"
+        help="Source IP address to bind to (for multi-interface/VPN systems)",
     )
 
     args = parser.parse_args()
@@ -637,11 +667,7 @@ def main():
     print("=" * 60)
 
     results = run_all_performance_tests(
-        args.host,
-        args.port,
-        args.unit_id,
-        args.quick,
-        args.source_ip
+        args.host, args.port, args.unit_id, args.quick, args.source_ip
     )
 
     if args.detailed:

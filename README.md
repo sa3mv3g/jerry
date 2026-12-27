@@ -436,15 +436,17 @@ STM32_Programmer_CLI -c port=SWD -ob TZEN=0xB4
 ```
 *Note: This enables TrustZone. The device may reset.*
 
-**Step 2: Configure Secure Areas and Boot Address**
-Once TrustZone is enabled, you must define the Secure memory regions and the Secure Boot Address.
+**Step 2: Configure Secure Areas, Boot Address, and RAM Option Bytes**
+Once TrustZone is enabled, you must define the Secure memory regions, Secure Boot Address, and RAM option bytes.
 -   **Bank 1**: Secure (default behavior with `SECWM1_STRT=0`, `SECWM1_END=0x7F`).
 -   **Bank 2**: Non-Secure (configured by `SECWM2_STRT=0x7F`, `SECWM2_END=0x0`).
 -   **Secure Boot Address**: Points to the start of Secure Flash (Bank 1).
+-   **SRAM3 ECC**: Enabled (`SRAM3_ECC=0x0`) for hardware ECC check on SRAM3.
+-   **SRAM1 and SRAM3 Reset**: Erased on system reset (`SRAM1_3_RST=0x0`).
 
 Run this command:
 ```bash
-STM32_Programmer_CLI -c port=SWD -ob SECWM2_STRT=0x7F SECWM2_END=0x0 SECBOOTADD=0x0C0000
+STM32_Programmer_CLI -c port=SWD -ob SECWM2_STRT=0x7F SECWM2_END=0x0 SECBOOTADD=0x0C0000 SRAM3_ECC=0x0 SRAM1_3_RST=0x0
 ```
 
 ##### 2. Flash the Firmware

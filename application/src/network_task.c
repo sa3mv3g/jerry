@@ -7,11 +7,12 @@
 
 #include <stdint.h>
 
+#include "app_data_pool.h"
 #include "app_log.h"
 #include "app_main.h"
 #include "app_tasks.h"
 #include "bsp.h"
-#include "jerry_device_registers.h"
+#include "data_pool.h"
 #include "lcd_manager.h"
 #include "network_sync.h"
 #include "nx_api.h"
@@ -111,13 +112,11 @@ static VOID NetworkSntp_TimeUpdate(NX_SNTP_TIME_MESSAGE* time_update_ptr,
  */
 static void NetworkSntp_Start(void)
 {
-    UINT                                    status;
-    const jerry_device_holding_registers_t* hrRegs;
-    uint32_t                                sntp_ip;
-    ULONG                                   server_ip;
+    UINT     status;
+    uint32_t sntp_ip = 0U;
+    ULONG    server_ip;
 
-    hrRegs  = jerry_device_get_holding_registers();
-    sntp_ip = hrRegs->sntp_server_ip;
+    (void)DataPool_Get_SntpServerIp(AppDataPool_GetCtx(), &sntp_ip);
 
     server_ip = IP_ADDRESS((sntp_ip >> 24) & 0xFFU, (sntp_ip >> 16) & 0xFFU,
                            (sntp_ip >> 8) & 0xFFU, sntp_ip & 0xFFU);
