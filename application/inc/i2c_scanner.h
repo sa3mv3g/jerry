@@ -19,35 +19,35 @@ extern "C"
 
 #include <stdint.h>
 
-    /**
-     * @brief Scan the I2C bus for connected devices
-     *
-     * This function scans all valid 7-bit I2C addresses (0x03 to 0x77)
-     * and prints the addresses of devices that respond. The scan uses
-     * the BSP I2C functions to probe each address.
-     *
-     * @note This function should be called after BSP_Init() to ensure
-     *       the I2C peripheral is properly initialized.
-     * @note The scan may take a few seconds to complete as it probes
-     *       all 127 possible addresses.
-     * @note Reserved addresses (0x00-0x02, 0x78-0x7F) are skipped.
-     *
-     * Example output:
-     * @code
-     * ========================================
-     * I2C Bus Scanner
-     * ========================================
-     * Scanning I2C bus (0x03 to 0x77)...
-     *
-     * Device found at address 0x20 (PCF8574)
-     * Device found at address 0x27 (LCD)
-     * Device found at address 0x3C (OLED)
-     *
-     * Scan complete. Found 3 device(s).
-     * ========================================
-     * @endcode
-     */
-    void I2C_ScanBus(void);
+/**
+ * @brief Scan the I2C bus for connected devices
+ *
+ * This function scans all valid 7-bit I2C addresses (0x03 to 0x77)
+ * and prints the addresses of devices that respond. The scan uses
+ * the BSP I2C functions to probe each address.
+ *
+ * @note This function should be called after BSP_Init() to ensure
+ *       the I2C peripheral is properly initialized.
+ * @note The scan may take a few seconds to complete as it probes
+ *       all 127 possible addresses.
+ * @note Reserved addresses (0x00-0x02, 0x78-0x7F) are skipped.
+ *
+ * Example output:
+ * @code
+ * ========================================
+ * I2C Bus Scanner
+ * ========================================
+ * Scanning I2C bus (0x03 to 0x77)...
+ *
+ * Device found at address 0x20 (PCF8574)
+ * Device found at address 0x27 (LCD)
+ * Device found at address 0x3C (OLED)
+ *
+ * Scan complete. Found 3 device(s).
+ * ========================================
+ * @endcode
+ */
+void I2C_ScanBus(void);
 
 #ifdef __cplusplus
 }
