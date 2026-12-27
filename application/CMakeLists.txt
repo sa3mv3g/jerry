@@ -111,7 +111,23 @@ message(STATUS "=== Fetching External Dependencies ===")
 FetchContent_Declare(
     FCD_netxduo
     GIT_REPOSITORY https://github.com/eclipse-threadx/netxduo.git
-    GIT_TAG        master
+    GIT_TAG        v6.5.2.202603_rel
+    GIT_SUBMODULES ""
+    GIT_PROGRESS   TRUE
+)
+
+FetchContent_Declare(
+    FCD_filex
+    GIT_REPOSITORY https://github.com/eclipse-threadx/filex.git
+    GIT_TAG        v6.5.2.202603_rel
+    GIT_SUBMODULES ""
+    GIT_PROGRESS   TRUE
+)
+
+FetchContent_Declare(
+    FCD_usbx
+    GIT_REPOSITORY https://github.com/eclipse-threadx/usbx.git
+    GIT_TAG        v6.5.2.202603_rel
     GIT_SUBMODULES ""
     GIT_PROGRESS   TRUE
 )
@@ -145,7 +161,7 @@ FetchContent_Declare(
     GIT_PROGRESS   TRUE
 )
 
-message("fetching netx duo")
+message("Fetching netx duo")
 FetchContent_MakeAvailable(FCD_netxduo)
 
 # Apply compiler flags to NetX Duo for Cortex-M33 unaligned access and strict aliasing issues
@@ -154,21 +170,27 @@ target_compile_options(netxduo PRIVATE
     -mno-unaligned-access
 )
 
-message("fetching threadx")
+message("Fetching FileX")
+FetchContent_MakeAvailable(FCD_filex)
+
+message("Fetching USBX")
+FetchContent_MakeAvailable(FCD_usbx)
+
+message("Fetching threadx")
 FetchContent_MakeAvailable(FCD_threadx_kernel)
 FetchContent_GetProperties(FCD_threadx_kernel SOURCE_DIR THREADX_SRC_DIR)
 set(THREADX_SRC_DIR "${THREADX_SRC_DIR}" CACHE INTERNAL "ThreadX kernel source directory")
 
-message("fetching cmsis")
+message("Fetching cmsis")
 FetchContent_MakeAvailable(FCD_cmsis_6)
 FetchContent_GetProperties(FCD_cmsis_6 SOURCE_DIR CMSIS_CORE_PATH)
 
-message("fetching cmsis_dsp")
+message("Fetching cmsis_dsp")
 set(CMSISCORE ${CMSIS_CORE_PATH}/CMSIS/Core CACHE STRING "" FORCE)
 FetchContent_MakeAvailable(FCD_cmsis_dsp)
 FetchContent_GetProperties(FCD_cmsis_dsp SOURCE_DIR CMSIS_DSP_PATH)
 
-message("fetching segger rtt")
+message("Fetching segger rtt")
 FetchContent_MakeAvailable(FCD_segger_rtt)
 FetchContent_GetProperties(FCD_segger_rtt SOURCE_DIR SEGGER_RTT_SRC_PATH)
 
@@ -268,6 +290,8 @@ target_link_libraries(jerry_app
         stm32h563_bsp
         modbus_stack
         azrtos::threadx
+        usbx
+        filex
         netxduo
         "-Wl,--no-whole-archive"
         adc_filter
